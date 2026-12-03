@@ -2658,6 +2658,12 @@ a.directory-contact-title:hover {
   font-size: 14px;
   border: 1px solid var(--border);
 }
+.markdown-body table:has(th[width]),
+.article-body table:has(th[width]),
+.EasyMDEContainer .editor-preview table:has(th[width]),
+.EasyMDEContainer .editor-preview-side table:has(th[width]) {
+  table-layout: fixed;
+}
 .markdown-body th,
 .markdown-body td,
 .article-body th,
