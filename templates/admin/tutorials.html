@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "macros/kb_category.html" import kb_category_select %}
 {% from "macros/forms.html" import csrf_field %}
 {% from "macros/live_search.html" import live_search_panel %}
 {% block title %}Инструкции{% endblock %}
@@ -57,7 +58,7 @@
         </div>
         <div class="form-group">
           <label>Категория</label>
-          <input name="category" class="form-control" placeholder="Работа с БД">
+          {{ kb_category_select('', kb_categories) }}
         </div>
         <div class="form-group">
           <label>Теги</label>

@@ -27,6 +27,8 @@ class Project(db.Model):
     deadline = db.Column(db.Date)
     skip_weekends = db.Column(db.Boolean, default=False)  # сб/вс — не ставить задачи
     skip_public_holidays = db.Column(db.Boolean, default=False)  # госпраздники РБ (в т.ч. 7.11)
+    # Включено: родитель закрывается, не дожидаясь подзадач. Выключено: ждёт, пока все подзадачи в «Выполнено».
+    complete_parent_without_subtasks = db.Column(db.Boolean, nullable=False, default=True, server_default="true")
     curator_auditor_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     customer_curator_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     customer_curator_active_until = db.Column(db.Date)

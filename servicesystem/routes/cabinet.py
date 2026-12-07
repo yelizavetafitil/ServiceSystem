@@ -141,7 +141,17 @@ def tutorials():
             or q_lower in (t.tags or "").lower()
             or q_lower in (t.category or "").lower()
         ]
-    ctx = dict(tutorials=items, search=search, latest_news=_latest_news())
+    from servicesystem.kb_categories import canonical_kb_category
+
+    active_category = canonical_kb_category(request.args.get("cat")) or ""
+    if active_category:
+        items = [t for t in items if canonical_kb_category(t.category) == active_category]
+    ctx = dict(
+        tutorials=items,
+        search=search,
+        active_category=active_category,
+        latest_news=_latest_news(),
+    )
     if request.args.get("partial") == "1":
         return render_template("cabinet/tutorials_rows.html", **ctx)
     return render_template("cabinet/tutorials.html", **ctx)
@@ -375,7 +385,16 @@ def videos():
     items = VideoTutorial.query.filter_by(is_published=True).order_by(VideoTutorial.title).all()
     for v in items:
         v.user_has_access = True if allowed is None else (v.id in allowed)
-    return render_template("cabinet/videos.html", videos=items)
+    from servicesystem.kb_categories import canonical_kb_category
+
+    active_category = canonical_kb_category(request.args.get("cat")) or ""
+    if active_category:
+        items = [v for v in items if canonical_kb_category(v.category) == active_category]
+    return render_template(
+        "cabinet/videos.html",
+        videos=items,
+        active_category=active_category,
+    )
 
 
 @bp.route("/videos/<slug>")

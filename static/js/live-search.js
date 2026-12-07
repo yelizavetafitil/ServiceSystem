@@ -40,7 +40,7 @@
     return { q, params };
   }
 
-  var FILTER_PARAM_KEYS = ['q', 'org', 'user_id', 'action'];
+  var FILTER_PARAM_KEYS = ['q', 'org', 'user_id', 'action', 'cat'];
 
   function applyFilterParams(url, params) {
     FILTER_PARAM_KEYS.forEach(function (k) {

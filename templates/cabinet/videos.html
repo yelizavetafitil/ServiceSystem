@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "macros/live_search.html" import live_search_panel %}
+{% from "macros/kb_category.html" import kb_category_tabs %}
 {% block title %}Видеоинструкции{% endblock %}
 {% block content %}
 <div class="container">
@@ -13,9 +14,13 @@
       {% include "cabinet/_kb_nav.html" %}
     </div>
   </div>
+  {{ kb_category_tabs('cabinet.videos', active_category or '', kb_categories) }}
   <div class="live-search-root mb-md" data-mode="filter">
-    {{ live_search_panel('Поиск по названию, категории…') }}
+    {{ live_search_panel('Поиск по названию…') }}
     <div class="video-grid" data-live-search-list>
+    {% if not videos %}
+    <p class="muted kb-catalog-empty">{% if active_category %}В категории «{{ active_category }}» пока нет видео.{% else %}Видео пока нет.{% endif %}</p>
+    {% endif %}
     {% for v in videos %}
     {% if v.user_has_access|default(true) %}
     <a href="{{ url_for('cabinet.video_detail', slug=v.slug) }}" class="video-card live-search-item" data-search-text="{{ v.title }} {{ v.category or '' }}">

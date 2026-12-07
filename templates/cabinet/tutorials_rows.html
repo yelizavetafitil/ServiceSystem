@@ -1,18 +1,25 @@
 {% for t in tutorials %}
+{% set tone = kb_category_tone(t.category) %}
 {% if t.user_has_access|default(true) %}
-<a href="{{ url_for('cabinet.tutorial_detail', slug=t.slug) }}" class="kb-item live-search-item" data-live-search-item data-search-text="{{ t.title }} {{ t.category or '' }} {{ t.tags or '' }}">
-  <span class="kb-cat">{{ t.category }}</span>
-  <h3>{{ t.title }}</h3>
-  <span class="kb-tags">{{ t.tags }}</span>
+<a href="{{ url_for('cabinet.tutorial_detail', slug=t.slug) }}" class="kb-card live-search-item" data-live-search-item data-search-text="{{ t.title }} {{ t.category or '' }} {{ t.tags or '' }}">
+  <span class="kb-card-body">
+    {% if t.category %}<span class="kb-cat">{{ t.category }}</span>{% endif %}
+    <h3>{{ t.title }}</h3>
+    {% if t.tags %}<span class="kb-tags">{{ t.tags }}</span>{% endif %}
+  </span>
+  <span class="kb-card-cover kb-card-cover--{{ tone }}" aria-hidden="true"></span>
 </a>
 {% else %}
-<div class="kb-item kb-item--locked live-search-item is-link-disabled" data-live-search-item data-search-text="{{ t.title }} {{ t.category or '' }} {{ t.tags or '' }}" title="Нет доступа по договору">
-  <span class="kb-cat">{{ t.category }}</span>
-  <h3>{{ t.title }}</h3>
-  <span class="kb-tags">{{ t.tags }}</span>
-  <span class="kb-locked-hint">Нет доступа</span>
+<div class="kb-card kb-card--locked live-search-item is-link-disabled" data-live-search-item data-search-text="{{ t.title }} {{ t.category or '' }} {{ t.tags or '' }}" title="Нет доступа по договору">
+  <span class="kb-card-body">
+    {% if t.category %}<span class="kb-cat">{{ t.category }}</span>{% endif %}
+    <h3>{{ t.title }}</h3>
+    {% if t.tags %}<span class="kb-tags">{{ t.tags }}</span>{% endif %}
+    <span class="kb-locked-hint">Нет доступа</span>
+  </span>
+  <span class="kb-card-cover kb-card-cover--{{ tone }}" aria-hidden="true"></span>
 </div>
 {% endif %}
 {% else %}
-<p class="muted live-search-empty">Материалы не найдены.</p>
+<p class="muted kb-catalog-empty">{% if active_category %}В категории «{{ active_category }}» пока ничего нет.{% else %}Материалы не найдены.{% endif %}</p>
 {% endfor %}

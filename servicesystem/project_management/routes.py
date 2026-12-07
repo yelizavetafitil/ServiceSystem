@@ -47,6 +47,7 @@ from servicesystem.project_management.services import (
     parent_date_window,
     project_dates_violation_message,
     project_earliest_start,
+    project_requires_subtasks_first,
     project_latest_due,
     project_from_template,
     fs_link_parent_window_violation,
@@ -751,22 +752,97 @@ def _arm_filter_assignee() -> int | None:
     return stored if isinstance(stored, int) else None
 
 
-@bp.route("/manage")
+@bp.route("/manage", methods=["GET", "POST"])
 @login_required
 @staff_required
 def manage_list():
     if not (current_user.is_admin or current_user.is_auditor):
         abort(403)
+    if request.method == "POST" and request.form.get("action") == "contract_number":
+        pid = request.form.get("project_id", type=int)
+        proj = db.session.get(Project, pid) if pid else None
+        if not proj or proj.is_template:
+            flash("Проект не найден.", "warning")
+            return redirect(url_for("projects.manage_list"))
+        if not user_can_manage_project(current_user, proj):
+            abort(403)
+        number = (request.form.get("contract_number") or "").strip()
+        if not number:
+            flash("Укажите номер договора.", "warning")
+            return redirect(url_for("projects.manage_list"))
+        if len(number) > 64:
+            flash("Номер договора не длиннее 64 символов.", "warning")
+            return redirect(url_for("projects.manage_list"))
+        current = proj.contract
+        if current and current.number == number:
+            return redirect(url_for("projects.manage_list"))
+        other = Contract.query.filter(Contract.number == number).first()
+        if other and (not current or other.id != current.id):
+            proj.contract_id = other.id
+            update_customer_curator_window(proj)
+            db.session.commit()
+            flash(f"Проект «{proj.name}» привязан к договору {number}.", "success")
+            return redirect(url_for("projects.manage_list"))
+        org_id = current.organization_id if current else None
+        if not org_id and proj.customer_curator and proj.customer_curator.organization_id:
+            org_id = proj.customer_curator.organization_id
+        if not org_id:
+            orgs = Organization.query.order_by(Organization.id).limit(2).all()
+            if len(orgs) == 1:
+                org_id = orgs[0].id
+        if not org_id:
+            flash(
+                "Договора с таким номером нет, а организацию для нового выбрать не из чего. "
+                "Создайте договор в карточке проекта.",
+                "warning",
+            )
+            return redirect(url_for("projects.manage_list"))
+        contract, created_msg = _create_project_contract(org_id, number)
+        proj.contract_id = contract.id
+        update_customer_curator_window(proj)
+        db.session.commit()
+        flash(f"Договора «{number}» не было — он создан и привязан к проекту «{proj.name}».", "success")
+        flash(created_msg, "info")
+        return redirect(url_for("projects.manage_list"))
     items = Project.query.filter_by(is_template=False).order_by(Project.name).all()
     templates = Project.query.filter_by(is_template=True).order_by(Project.name).all()
-    return render_template("projects/manage.html", projects=items, templates=templates)
+    editable_ids = {p.id for p in items if user_can_manage_project(current_user, p)}
+    return render_template(
+        "projects/manage.html",
+        projects=items,
+        templates=templates,
+        editable_ids=editable_ids,
+    )
+
+
+def _create_project_contract(org_id: int, number: str, signed_at=None, service_end=None):
+    """Новый договор с одноразовым master-доступом. Коммит делает вызывающий код."""
+    import secrets
+    import string
+
+    alphabet = string.ascii_letters + string.digits
+    master_login = f"m_{secrets.token_hex(4)}"
+    master_password = "".join(secrets.choice(alphabet) for _ in range(12))
+    contract = Contract(
+        organization_id=org_id,
+        number=number,
+        signed_at=signed_at,
+        service_end_date=service_end,
+        master_key_expires_at=service_end,
+        status="active_warranty",
+        master_login=master_login,
+    )
+    contract.set_master_password(master_password)
+    db.session.add(contract)
+    db.session.flush()
+    return contract, (
+        f"Договор {number} создан. Master-логин: {master_login}, пароль: {master_password}. "
+        "Пароль показывается один раз."
+    )
 
 
 def _resolve_contract_from_project_form():
     """Существующий договор или создание нового (для admin/auditor)."""
-    import secrets
-    import string
-
     mode = request.form.get("contract_mode") or "existing"
     if mode == "new":
         org_id = request.form.get("new_contract_org_id", type=int)
@@ -778,22 +854,13 @@ def _resolve_contract_from_project_form():
         org = db.session.get(Organization, org_id)
         if not org:
             return None, "Организация не найдена."
-        alphabet = string.ascii_letters + string.digits
-        master_login = f"m_{secrets.token_hex(4)}"
-        master_password = "".join(secrets.choice(alphabet) for _ in range(12))
-        contract = Contract(
-            organization_id=org_id,
-            number=number,
+        _contract, message = _create_project_contract(
+            org_id,
+            number,
             signed_at=_parse_form_date(request.form.get("new_contract_signed_at")),
-            service_end_date=_parse_form_date(request.form.get("new_contract_service_end")),
-            master_key_expires_at=_parse_form_date(request.form.get("new_contract_service_end")),
-            status="active_warranty",
-            master_login=master_login,
+            service_end=_parse_form_date(request.form.get("new_contract_service_end")),
         )
-        contract.set_master_password(master_password)
-        db.session.add(contract)
-        db.session.flush()
-        return contract, f"Договор {number} создан. Master-логин: {master_login}, пароль: {master_password}"
+        return _contract, message
     cid = request.form.get("contract_id", type=int) or None
     if not cid:
         return None, None
@@ -1093,6 +1160,7 @@ def manage_edit(pid):
             proj.deadline = _parse_form_date(request.form.get("deadline"))
             proj.skip_weekends = request.form.get("skip_weekends") == "on"
             proj.skip_public_holidays = request.form.get("skip_public_holidays") == "on"
+            proj.complete_parent_without_subtasks = request.form.get("complete_parent_without_subtasks") == "on"
             proj.curator_auditor_id = request.form.get("curator_auditor_id", type=int)
             proj.customer_curator_id = request.form.get("customer_curator_id", type=int) or None
             proj.description = (request.form.get("description") or "").strip() or None
@@ -2708,6 +2776,19 @@ def _gantt_task_relations(tasks, links) -> tuple[dict[int, list], dict[int, list
         else:
             related_with[pred_id].append(_ref(succ_id, link.id))
             related_with[succ_id].append(_ref(pred_id, link.id))
+    children_by_parent: dict[int, list] = {}
+    for task in tasks:
+        if task.parent_id and task.parent_id in title_by_id:
+            children_by_parent.setdefault(task.parent_id, []).append(task)
+    for task in tasks:
+        if not project_requires_subtasks_first(task.project):
+            continue
+        already = {item["id"] for item in waits_for.get(task.id, [])}
+        for child in children_by_parent.get(task.id, []):
+            if child.id in already or child.kanban_status not in ("todo", "in_progress", "review"):
+                continue
+            waits_for[task.id].append(_ref(child.id, 0))
+            already.add(child.id)
     return waits_for, blocks, related_with
 
 

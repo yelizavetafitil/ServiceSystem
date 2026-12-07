@@ -3095,6 +3095,19 @@ body.projects-task-editor-open {
   margin-bottom: 12px;
 }
 .projects-task-topbar .back-link { margin-bottom: 0; }
+.projects-contract-number-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.projects-contract-number-form input {
+  width: 9.5rem;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+.projects-contract-number-form .btn { flex: 0 0 auto; }
 .projects-task-topbar-nav {
   display: flex;
   align-items: center;

@@ -12,6 +12,7 @@ PROJECT_SCHEMA_PATCHES: tuple[str, ...] = (
     "ALTER TABLE projects ADD COLUMN IF NOT EXISTS deadline DATE",
     "ALTER TABLE projects ADD COLUMN IF NOT EXISTS skip_weekends BOOLEAN DEFAULT FALSE",
     "ALTER TABLE projects ADD COLUMN IF NOT EXISTS skip_public_holidays BOOLEAN DEFAULT FALSE",
+    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS complete_parent_without_subtasks BOOLEAN NOT NULL DEFAULT TRUE",
     "ALTER TABLE projects ADD COLUMN IF NOT EXISTS curator_auditor_id INTEGER",
     "ALTER TABLE projects ADD COLUMN IF NOT EXISTS customer_curator_id INTEGER",
     "ALTER TABLE projects ADD COLUMN IF NOT EXISTS customer_curator_active_until DATE",

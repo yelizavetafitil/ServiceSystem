@@ -97,7 +97,10 @@ def task_update(tid):
 
         if action == "complete":
             if task_is_completion_blocked(task):
-                flash("Задача заблокирована связями — сначала завершите блокирующие.", "danger")
+                flash(
+                    "Задача заблокирована — сначала завершите предшественников и подзадачи.",
+                    "danger",
+                )
                 return redirect(url_for("projects.task_detail", tid=tid))
             if not (task.completion_report or "").strip() and not force_empty:
                 flash(

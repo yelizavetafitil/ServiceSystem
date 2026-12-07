@@ -639,7 +639,9 @@ def tutorial_edit(tid):
     if request.method == "POST":
         t.title = request.form["title"]
         t.slug = request.form.get("slug") or t.slug
-        t.category = request.form.get("category")
+        from servicesystem.kb_categories import stored_kb_category
+
+        t.category = stored_kb_category(request.form.get("category"), t.category)
         t.tags = request.form.get("tags")
         if "content_md" in request.form:
             t.content_md = _form_cms_md("content_md")
@@ -938,7 +940,9 @@ def video_edit(vid):
     if request.method == "POST":
         v.title = request.form["title"]
         v.slug = request.form.get("slug") or v.slug
-        v.category = request.form.get("category")
+        from servicesystem.kb_categories import stored_kb_category
+
+        v.category = stored_kb_category(request.form.get("category"), v.category)
         v.description = request.form.get("description")
         v.video_url = request.form.get("video_url") or v.video_url
         v.duration_sec = int(request.form["duration_sec"]) if request.form.get("duration_sec") else v.duration_sec
@@ -1823,11 +1827,13 @@ def tutorials():
 @login_required
 @content_cms_required
 def tutorial_create():
+    from servicesystem.kb_categories import stored_kb_category
+
     slug = request.form["slug"] or request.form["title"].lower().replace(" ", "-")[:120]
     t = Tutorial(
         title=request.form["title"],
         slug=slug,
-        category=request.form.get("category"),
+        category=stored_kb_category(request.form.get("category")),
         tags=request.form.get("tags"),
         content_md=_form_cms_md("content_md"),
     )
@@ -1860,10 +1866,12 @@ def video_create():
     if not video_url:
         flash("Укажите URL видео или загрузите файл.", "danger")
         return redirect(url_for("admin.videos"))
+    from servicesystem.kb_categories import stored_kb_category
+
     v = VideoTutorial(
         title=request.form["title"],
         slug=request.form["slug"],
-        category=request.form.get("category"),
+        category=stored_kb_category(request.form.get("category")),
         description=request.form.get("description"),
         video_url=video_url,
         video_file=video_file,

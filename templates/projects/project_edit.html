@@ -96,6 +96,14 @@
               Учитывать государственные праздники (в т.ч. 7 ноября)
             </label>
           </fieldset>
+          <fieldset class="projects-workdays-opts">
+            <legend class="projects-workdays-legend">Выполнение</legend>
+            <label class="projects-workdays-check">
+              <input type="checkbox" name="complete_parent_without_subtasks" {% if project.complete_parent_without_subtasks %}checked{% endif %}>
+              Выполнять задачи верхнего уровня без выполнения подзадач
+            </label>
+            <p class="projects-cms-hint muted">Если снять галочку, задачу нельзя взять в работу и завершить, пока каждая её подзадача не окажется в колонке «Выполнено».</p>
+          </fieldset>
           <div class="form-actions">
             <button type="submit" class="btn btn-primary">Сохранить</button>
             {% if not project.is_template %}

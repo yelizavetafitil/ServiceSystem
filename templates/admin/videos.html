@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "macros/kb_category.html" import kb_category_select %}
 {% from "macros/forms.html" import csrf_field %}
 {% from "macros/live_search.html" import live_search_panel %}
 {% block title %}Видео{% endblock %}
@@ -50,7 +51,7 @@
       <div class="form-row">
         <input name="title" class="form-control" placeholder="Заголовок" required>
         <input name="slug" class="form-control" placeholder="slug" required>
-        <input name="category" class="form-control" placeholder="Категория">
+        {{ kb_category_select('', kb_categories) }}
         <input name="duration_sec" class="form-control" placeholder="Длительность (сек)" type="number">
       </div>
       <div class="form-group mt-sm">

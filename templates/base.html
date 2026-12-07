@@ -6,7 +6,7 @@
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>{% block title %}{{ APP_NAME }}{% endblock %}</title>
   <link rel="icon" href="{{ url_for('static', filename='img/progress-mark.svg') }}?v=2" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}?v=128">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}?v=129">
   {% block head %}{% endblock %}
 </head>
 <body class="{% if not current_user.is_authenticated %}auth-body{% endif %}{% block body_class %}{% endblock %}">
@@ -131,7 +131,7 @@
 </div>
 <script src="{{ url_for('static', filename='js/app.js') }}?v=7"></script>
 <script src="{{ url_for('static', filename='js/confirm-dialog.js') }}?v=5"></script>
-<script src="{{ url_for('static', filename='js/live-search.js') }}?v=9"></script>
+<script src="{{ url_for('static', filename='js/live-search.js') }}?v=10"></script>
 {% if current_user.is_authenticated %}
 <script src="{{ url_for('static', filename='js/notifications.js') }}?v=10"></script>
 {% endif %}

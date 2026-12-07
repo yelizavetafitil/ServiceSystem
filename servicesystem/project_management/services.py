@@ -382,6 +382,32 @@ def sync_calendar_events_for_task(task: ProjectTask) -> None:
         ev.ends_at = ends_at
 
 
+# Подзадача ещё не в «Выполнено»: её надо закрыть, прежде чем закрывать родителя.
+_OPEN_SUBTASK_STATUSES = ("todo", "in_progress", "review")
+
+
+def project_requires_subtasks_first(project: Project | None) -> bool:
+    """Галочка снята: задача верхнего уровня ждёт все подзадачи."""
+    if project is None:
+        return False
+    return not bool(getattr(project, "complete_parent_without_subtasks", True))
+
+
+def _task_blocked_by_open_subtasks(task: ProjectTask) -> bool:
+    project = task.project
+    if project is None and task.project_id:
+        project = db.session.get(Project, task.project_id)
+    if not project_requires_subtasks_first(project):
+        return False
+    return (
+        ProjectTask.query.filter(
+            ProjectTask.parent_id == task.id,
+            ProjectTask.kanban_status.in_(_OPEN_SUBTASK_STATUSES),
+        ).first()
+        is not None
+    )
+
+
 def _task_has_open_fs_predecessor(task: ProjectTask) -> bool:
     """Незавершённый предшественник «выполнить после» именно у этой задачи."""
     for link in ProjectTaskLink.query.filter_by(to_task_id=task.id, link_type="blocks"):
@@ -396,7 +422,13 @@ def _task_has_open_fs_predecessor(task: ProjectTask) -> bool:
 
 
 def task_is_completion_blocked(task: ProjectTask) -> bool:
-    """ТЗ 1.7: блокирующие связи. Подзадача ждёт, пока не закрыты предшественники родителя."""
+    """ТЗ 1.7: блокирующие связи. Подзадача ждёт, пока не закрыты предшественники родителя.
+
+    Если в проекте снята галочка «без выполнения подзадач», родитель тоже ждёт
+    свои незакрытые подзадачи.
+    """
+    if _task_blocked_by_open_subtasks(task):
+        return True
     seen: set[int] = set()
     current: ProjectTask | None = task
     while current is not None and current.id not in seen:
@@ -448,6 +480,22 @@ def fs_followers_board_state(task: ProjectTask) -> list[dict]:
                 }
             )
         queue.extend(ProjectTask.query.filter_by(parent_id=cur.id).all())
+    parent = task.parent
+    if parent is None and task.parent_id:
+        parent = db.session.get(ProjectTask, task.parent_id)
+    while parent and parent.id not in seen:
+        seen.add(parent.id)
+        if parent.kanban_status in ("todo", "in_progress"):
+            out.append(
+                {
+                    "id": parent.id,
+                    "status": parent.kanban_status,
+                    "blocked": task_is_completion_blocked(parent),
+                }
+            )
+        parent = parent.parent or (
+            db.session.get(ProjectTask, parent.parent_id) if parent.parent_id else None
+        )
     return out
 
 
@@ -1864,6 +1912,27 @@ def build_task_blockers_map(tasks: list[ProjectTask]) -> dict[int, list[ProjectT
                 out[task.id].append(pred)
             parent = by_id.get(cur_id)
             cur_id = parent.parent_id if parent else None
+    strict_ids = {
+        p.id
+        for p in Project.query.filter(Project.id.in_({t.project_id for t in tasks if t and t.project_id})).all()
+        if project_requires_subtasks_first(p)
+    } if any(t and t.project_id for t in tasks) else set()
+    if strict_ids:
+        open_children = ProjectTask.query.filter(
+            ProjectTask.parent_id.in_(ids),
+            ProjectTask.project_id.in_(strict_ids),
+            ProjectTask.kanban_status.in_(_OPEN_SUBTASK_STATUSES),
+        ).all()
+        for child in open_children:
+            bucket = out.get(child.parent_id)
+            if bucket is None:
+                continue
+            seen_ids = seen.get(child.parent_id)
+            if seen_ids is not None and child.id in seen_ids:
+                continue
+            if seen_ids is not None:
+                seen_ids.add(child.id)
+            bucket.append(child)
     return out
 
 
@@ -2002,6 +2071,7 @@ def project_from_template(
         deadline=deadline or template.deadline,
         skip_weekends=bool(getattr(template, "skip_weekends", False)),
         skip_public_holidays=bool(getattr(template, "skip_public_holidays", False)),
+        complete_parent_without_subtasks=bool(getattr(template, "complete_parent_without_subtasks", True)),
         curator_auditor_id=curator_id,
         customer_curator_id=customer_curator_id,
         template_source_id=template.id,

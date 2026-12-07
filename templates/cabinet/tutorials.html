@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "macros/live_search.html" import live_search_panel %}
+{% from "macros/kb_category.html" import kb_category_tabs %}
 {% block title %}База знаний{% endblock %}
 {% block content %}
 <div class="container">
@@ -32,10 +33,12 @@
        data-url="{{ url_for('cabinet.tutorials') }}"
        data-target="#tutorials-results"
        data-live-search-history="1">
+    {{ kb_category_tabs('cabinet.tutorials', active_category or '', kb_categories) }}
     <form method="get" action="{{ url_for('cabinet.tutorials') }}">
-      {{ live_search_panel('Поиск по статьям, тегам, категории…', search) }}
+      <input type="hidden" name="cat" value="{{ active_category or '' }}" data-live-search-field>
+      {{ live_search_panel('Поиск по статьям и тегам…', search) }}
     </form>
-    <div id="tutorials-results" class="kb-list live-search-results">
+    <div id="tutorials-results" class="kb-catalog live-search-results">
       {% include "cabinet/tutorials_rows.html" %}
     </div>
     </div>

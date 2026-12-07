@@ -57,6 +57,16 @@ def create_app(config_class=Config):
     def _projects_template_labels():
         return projects_ui_context()
 
+    from servicesystem.kb_categories import KB_CATEGORIES, kb_category_tone
+
+    @app.context_processor
+    def _kb_catalog_categories():
+        return {"kb_categories": KB_CATEGORIES}
+
+    @app.template_global("kb_category_tone")
+    def _kb_category_tone(value) -> str:
+        return kb_category_tone(value)
+
     @app.template_global("can_open_project_task")
     def can_open_project_task(task) -> bool:
         """Можно ли открыть карточку задачи (иначе ссылку делаем неактивной)."""

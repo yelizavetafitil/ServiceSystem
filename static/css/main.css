@@ -1262,6 +1262,75 @@ tr.is-access-disabled td { background: #fffbfb; }
 @media (max-width: 800px) {
   .kb-with-news { grid-template-columns: 1fr; }
 }
+.kb-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin: 0 0 18px;
+  border-bottom: 1px solid var(--border);
+}
+.kb-cats a {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 0 12px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.kb-cats a:hover { color: var(--primary-dark); }
+.kb-cats a.is-active {
+  color: var(--primary-dark);
+  border-bottom-color: var(--primary);
+}
+.kb-catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+  align-content: start;
+  min-height: 0;
+}
+.kb-catalog-empty { grid-column: 1 / -1; margin: 8px 0 0; }
+.kb-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px;
+  gap: 14px;
+  align-items: center;
+  min-height: 132px;
+  padding: 16px 16px 16px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  text-decoration: none;
+  color: inherit;
+  box-shadow: var(--shadow);
+}
+.kb-card:hover { border-color: var(--primary); }
+.kb-card h3 {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--primary-dark);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.kb-card-cover {
+  width: 88px;
+  height: 72px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #d7e3f2, #eef3f8);
+}
+.kb-card-cover--1 { background: linear-gradient(145deg, #1d4f91, #6ea0dc); }
+.kb-card-cover--2 { background: linear-gradient(145deg, #0f6e6a, #7ec8c2); }
+.kb-card-cover--3 { background: linear-gradient(145deg, #3d4d8f, #9aa6d8); }
+.kb-card-cover--4 { background: linear-gradient(145deg, #8a4b12, #e0a15a); }
+.kb-card-cover--5 { background: linear-gradient(145deg, #1f3b6e, #8eb0d4); }
+.kb-card--locked { border-style: dashed; box-shadow: none; }
 .kb-list {
   display: grid;
   gap: 10px;

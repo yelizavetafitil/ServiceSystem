@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% from "macros/forms.html" import csrf_field %}
 
 {% block title %}Управление проектами{% endblock %}
 
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=23">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=177">{% endblock %}
 
 {% block content %}
 
@@ -54,7 +55,19 @@
 
             <td>{{ p.name }}</td>
 
-            <td>{{ p.contract.number if p.contract else '—' }}</td>
+            <td>
+              {% if p.id in editable_ids %}
+              <form method="post" class="projects-contract-number-form">
+                {{ csrf_field() }}
+                <input type="hidden" name="action" value="contract_number">
+                <input type="hidden" name="project_id" value="{{ p.id }}">
+                <input name="contract_number" class="form-control" value="{{ p.contract.number if p.contract else '' }}" placeholder="номер" maxlength="64" aria-label="Номер договора">
+                <button type="submit" class="btn btn-outline btn-sm">Сохранить</button>
+              </form>
+              {% else %}
+              {{ p.contract.number if p.contract else '—' }}
+              {% endif %}
+            </td>
 
             <td>{{ p.deadline.strftime('%d.%m.%Y') if p.deadline else '—' }}</td>
 

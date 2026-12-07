@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 
 {% from "macros/forms.html" import csrf_field %}
+{% from "macros/kb_category.html" import kb_category_select %}
 
 {% block title %}Редактирование — {{ tutorial.title }}{% endblock %}
 
@@ -54,7 +55,7 @@
 
           <label>Категория</label>
 
-          <input name="category" class="form-control" value="{{ tutorial.category or '' }}" placeholder="Категория">
+          {{ kb_category_select(tutorial.category, kb_categories) }}
 
         </div>
 

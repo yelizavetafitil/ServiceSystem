@@ -1,0 +1,20 @@
+{% macro kb_category_select(current, categories) %}
+<select name="category" class="form-control" required>
+  <option value="" disabled {% if not current %}selected{% endif %}>Выберите категорию</option>
+  {% for name in categories %}
+  <option value="{{ name }}" {% if current == name %}selected{% endif %}>{{ name }}</option>
+  {% endfor %}
+  {% if current and current not in categories %}
+  <option value="{{ current }}" selected>{{ current }}</option>
+  {% endif %}
+</select>
+{% endmacro %}
+
+{% macro kb_category_tabs(endpoint, active, categories) %}
+<nav class="kb-cats" aria-label="Категории">
+  <a href="{{ url_for(endpoint) }}" class="{% if not active %}is-active{% endif %}">Все</a>
+  {% for name in categories %}
+  <a href="{{ url_for(endpoint, cat=name) }}" class="{% if active == name %}is-active{% endif %}">{{ name }}</a>
+  {% endfor %}
+</nav>
+{% endmacro %}

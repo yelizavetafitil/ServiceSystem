@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "macros/kb_category.html" import kb_category_select %}
 {% from "macros/forms.html" import csrf_field %}
 {% block title %}Видео — {{ video.title }}{% endblock %}
 {% block content %}
@@ -21,7 +22,7 @@
       <div class="form-row">
         <div class="form-group"><label>Заголовок</label><input name="title" class="form-control" value="{{ video.title }}" required></div>
         <div class="form-group"><label>Slug</label><input name="slug" class="form-control" value="{{ video.slug }}"></div>
-        <div class="form-group"><label>Категория</label><input name="category" class="form-control" value="{{ video.category or '' }}"></div>
+        <div class="form-group"><label>Категория</label>{{ kb_category_select(video.category, kb_categories) }}</div>
       </div>
       <div class="form-group" style="margin-top:10px">
         <label>URL видео (внутренний хостинг / embed)</label>
