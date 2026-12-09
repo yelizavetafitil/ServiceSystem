@@ -71,8 +71,11 @@
       </tr>
       {% else %}
       <tr><td colspan="6" class="muted">{% if tab == 'own' %}Сотрудников пока нет.{% else %}Заказчиков пока нет.{% endif %}</td></tr>
+      {% endfor %}
+      <tr class="live-search-empty-row" hidden><td colspan="6" class="muted">Пользователи не найдены</td></tr>
       </tbody>
     </table></div>
+    {% if tab == 'own' %}
     <form method="post" action="{{ url_for('admin.user_create') }}" style="margin-top:16px">
       {{ csrf_field() }}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
@@ -84,6 +87,7 @@
       </div>
       <button class="btn btn-primary" style="margin-top:10px">Создать</button>
     </form>
+    {% endif %}
   </div>
 </div>
 {% endblock %}
