@@ -3128,6 +3128,19 @@ body.projects-task-editor-open {
 }
 .projects-cms-title-row .projects-cms-title { margin-bottom: 0; flex: 1 1 auto; min-width: 0; }
 .projects-cms-title-row .btn { flex: 0 0 auto; white-space: nowrap; }
+.projects-cms-title-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.projects-manage-row-actions { white-space: nowrap; }
+.projects-manage-row-actions .inline-form { margin-left: 10px; }
+.projects-row-delete {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #b91c1c;
+  font: inherit;
+  cursor: pointer;
+}
+.projects-row-delete:hover { text-decoration: underline; }
+.projects-template-actions .inline-form { display: inline-flex; align-items: center; }
 .projects-cms-title {
   margin: 0 0 20px;
   font-size: 22px;

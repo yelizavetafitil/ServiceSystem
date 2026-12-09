@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "macros/forms.html" import csrf_field %}
 {% block title %}{{ project.name }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=157">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=178">{% endblock %}
 {% block content %}
 <div class="container cms-page projects-cms projects-project-edit">
   <a href="{{ url_for('projects.manage_list') }}" class="back-link">← Проекты</a>
@@ -36,7 +36,17 @@
             {{ project.name }}
             {% if project.is_template %}<span class="badge badge-info">Шаблон</span>{% endif %}
           </h1>
-          <a href="{{ url_for('projects.task_new', project=project.id) }}" class="btn btn-primary">Новая задача</a>
+          <div class="projects-cms-title-actions">
+            <a href="{{ url_for('projects.task_new', project=project.id) }}" class="btn btn-primary">Новая задача</a>
+            <form method="post" action="{{ url_for('projects.manage_delete', pid=project.id) }}"
+                  data-confirm="Удалить «{{ project.name }}» вместе с этапами и задачами? Заявки заказчика останутся. Это нельзя отменить."
+                  data-confirm-title="Удаление проекта"
+                  data-confirm-ok="Удалить"
+                  data-confirm-danger>
+              {{ csrf_field() }}
+              <button type="submit" class="btn btn-outline btn-sm btn-danger-text">Удалить проект</button>
+            </form>
+          </div>
         </div>
         {% if project.is_template %}
         <p class="projects-cms-hint muted">

@@ -457,6 +457,7 @@ class Tutorial(db.Model):
     slug = db.Column(db.String(128), unique=True, nullable=False)
     category = db.Column(db.String(128))
     tags = db.Column(db.String(512))
+    cover_icon = db.Column(db.String(128))
     content_md = db.Column(db.Text, nullable=False)
     is_published = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow)

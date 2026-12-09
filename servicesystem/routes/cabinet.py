@@ -435,6 +435,35 @@ def video_detail(slug):
     )
 
 
+@bp.route("/media/kb-icons/<filename>")
+@login_required
+@contract_access_required
+def kb_icon_file(filename):
+    from servicesystem.kb_icons import ICON_UPLOAD_EXTS
+
+    if not filename or "/" in filename or "\\" in filename or ".." in filename:
+        abort(404)
+    ext = filename[filename.rfind("."):].lower() if "." in filename else ""
+    if ext not in ICON_UPLOAD_EXTS:
+        abort(404)
+    storage = get_storage()
+    rel = f"kb-icons/{filename}"
+    if not storage.exists(rel):
+        abort(404)
+    mime = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+    }[ext]
+    response = send_file(storage.read_path(rel), mimetype=mime, as_attachment=False, max_age=3600)
+    response.headers["Content-Disposition"] = "inline"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "private, max-age=3600"
+    return response
+
+
 @bp.route("/media/videos/<path:filename>")
 @login_required
 @contract_access_required

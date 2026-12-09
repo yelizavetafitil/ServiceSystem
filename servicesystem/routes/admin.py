@@ -40,6 +40,36 @@ def _form_cms_md(key: str = "content_md") -> str:
     return normalize_cms_markdown_source(request.form.get(key) or "")
 
 
+def _drop_cover_file(value: str | None) -> None:
+    from servicesystem.kb_icons import cover_kind, cover_token
+
+    if cover_kind(value) != "file":
+        return
+    try:
+        get_storage().delete(f"kb-icons/{cover_token(value)}")
+    except OSError:
+        pass
+
+
+def _save_uploaded_icon(file_obj) -> str:
+    import os
+
+    from servicesystem.kb_icons import ICON_UPLOAD_EXTS, ICON_UPLOAD_MAX
+
+    name = (file_obj.filename or "").strip()
+    ext = os.path.splitext(name)[1].lower()
+    if ext not in ICON_UPLOAD_EXTS:
+        raise ValueError("Иконка — файл PNG, JPG, WEBP или GIF.")
+    data = file_obj.read()
+    if not data:
+        raise ValueError("Файл иконки пустой.")
+    if len(data) > ICON_UPLOAD_MAX:
+        raise ValueError("Иконка не больше 1 МБ.")
+    stored = unique_filename(name)
+    get_storage().write(f"kb-icons/{stored}", data)
+    return stored
+
+
 def _save_uploaded_video(file_storage):
     """Сохранить MP4/видео в storage. Возвращает (имя файла, url потока) или None."""
     if not file_storage or not file_storage.filename:
@@ -349,7 +379,14 @@ def contract_access_copy_org(cid):
 def users():
     if sync_expired_master_key_access():
         db.session.commit()
+    tab = request.args.get("tab") or "own"
+    if tab not in ("own", "external"):
+        tab = "own"
     items = User.query.order_by(User.full_name).all()
+    if tab == "own":
+        items = [u for u in items if u.is_staff]
+    else:
+        items = [u for u in items if u.is_customer]
     curator_project_tips: dict[int, str] = {}
     curator_project_ids: dict[int, int] = {}
     curator_ids = [u.id for u in items if u.role == "customer_curator"]
@@ -400,6 +437,7 @@ def users():
     return render_template(
         "admin/users.html",
         users=items,
+        tab=tab,
         curator_project_tips=curator_project_tips,
         curator_project_ids=curator_project_ids,
     )
@@ -419,7 +457,7 @@ def user_create():
     db.session.add(u)
     db.session.commit()
     flash("Пользователь создан.", "success")
-    return redirect(url_for("admin.users"))
+    return redirect(url_for("admin.users", tab="own"))
 
 
 @bp.route("/users/<int:uid>", methods=["GET", "POST"])
@@ -453,7 +491,8 @@ def user_edit(uid):
             user.set_password(request.form["password"])
         db.session.commit()
         flash("Пользователь обновлён.", "success")
-        return redirect(url_for("admin.users"))
+        back = "external" if user.is_customer else "own"
+        return redirect(url_for("admin.users", tab=back))
     return render_template("admin/user_edit.html", user=user)
 
 
@@ -660,6 +699,50 @@ def tutorial_edit(tid):
     )
 
 
+@bp.route("/tutorials/<int:tid>/icon", methods=["POST"])
+@login_required
+@content_cms_required
+def tutorial_icon(tid):
+    """Частая иконка ставится сразу, свой файл заменяет её, пустая кнопка снимает."""
+    from servicesystem.kb_icons import cover_kind
+
+    t = db.session.get(Tutorial, tid) or abort(404)
+    preset = (request.form.get("preset") or "").strip()
+    if preset:
+        from servicesystem.kb_icons import kb_icon_svg
+
+        if not kb_icon_svg(preset):
+            flash("Такой иконки нет.", "warning")
+            return redirect(url_for("admin.tutorial_edit", tid=tid))
+        _drop_cover_file(t.cover_icon)
+        t.cover_icon = f"preset:{preset}"
+        db.session.commit()
+        flash("Иконка установлена.", "success")
+        return redirect(url_for("admin.tutorial_edit", tid=tid))
+    if request.form.get("action") == "clear":
+        _drop_cover_file(t.cover_icon)
+        t.cover_icon = None
+        db.session.commit()
+        flash("Иконка убрана. На карточке остался цвет категории.", "success")
+        return redirect(url_for("admin.tutorial_edit", tid=tid))
+    uploaded = request.files.get("icon")
+    if not uploaded or not uploaded.filename:
+        flash("Выберите файл иконки.", "warning")
+        return redirect(url_for("admin.tutorial_edit", tid=tid))
+    try:
+        stored = _save_uploaded_icon(uploaded)
+    except ValueError as err:
+        flash(str(err), "danger")
+        return redirect(url_for("admin.tutorial_edit", tid=tid))
+    previous = t.cover_icon
+    t.cover_icon = f"file:{stored}"
+    db.session.commit()
+    if cover_kind(previous) == "file":
+        _drop_cover_file(previous)
+    flash("Иконка загружена.", "success")
+    return redirect(url_for("admin.tutorial_edit", tid=tid))
+
+
 @bp.route("/tutorials/<int:tid>/delete", methods=["POST"])
 @login_required
 @content_cms_required
@@ -669,8 +752,10 @@ def tutorial_delete(tid):
     ContractContentAccess.query.filter_by(content_type="tutorial", content_id=t.id).delete(
         synchronize_session=False
     )
+    icon_value = t.cover_icon
     db.session.delete(t)
     db.session.commit()
+    _drop_cover_file(icon_value)
     log_audit(current_user.id, "tutorial_delete", "tutorial", tid, title)
     flash(f"Текстовый материал «{title}» удалён.", "success")
     if (request.form.get("next") or "").strip() == "cabinet":
@@ -1828,7 +1913,22 @@ def tutorials():
 @content_cms_required
 def tutorial_create():
     from servicesystem.kb_categories import stored_kb_category
+    from servicesystem.kb_icons import kb_icon_svg
 
+    cover = None
+    uploaded = request.files.get("icon")
+    preset = (request.form.get("preset") or "").strip()
+    if uploaded and uploaded.filename:
+        try:
+            cover = f"file:{_save_uploaded_icon(uploaded)}"
+        except ValueError as err:
+            flash(str(err), "danger")
+            return redirect(url_for("admin.tutorials"))
+    elif preset:
+        if not kb_icon_svg(preset):
+            flash("Такой иконки нет.", "warning")
+            return redirect(url_for("admin.tutorials"))
+        cover = f"preset:{preset}"
     slug = request.form["slug"] or request.form["title"].lower().replace(" ", "-")[:120]
     t = Tutorial(
         title=request.form["title"],
@@ -1836,6 +1936,7 @@ def tutorial_create():
         category=stored_kb_category(request.form.get("category")),
         tags=request.form.get("tags"),
         content_md=_form_cms_md("content_md"),
+        cover_icon=cover,
     )
     db.session.add(t)
     db.session.commit()

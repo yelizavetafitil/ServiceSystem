@@ -29,6 +29,7 @@ from servicesystem.project_management.services import (
     dates_within_parent,
     dates_within_project,
     default_dates_within_parent,
+    delete_project,
     duplicate_task,
     effective_date_window,
     gantt_sla_breach,
@@ -70,6 +71,7 @@ from servicesystem.project_management.services import (
     user_can_link_project_tasks,
     user_can_manage_task_links,
     user_can_manage_collaborators,
+    user_can_delete_project,
     user_can_manage_project,
     user_can_reschedule_gantt,
     user_can_view_custom_field,
@@ -807,13 +809,28 @@ def manage_list():
     items = Project.query.filter_by(is_template=False).order_by(Project.name).all()
     templates = Project.query.filter_by(is_template=True).order_by(Project.name).all()
     editable_ids = {p.id for p in items if user_can_manage_project(current_user, p)}
+    template_editable_ids = {p.id for p in templates if user_can_manage_project(current_user, p)}
     return render_template(
         "projects/manage.html",
         projects=items,
         templates=templates,
         editable_ids=editable_ids,
+        template_editable_ids=template_editable_ids,
     )
 
+
+@bp.route("/manage/<int:pid>/delete", methods=["POST"])
+@login_required
+@staff_required
+def manage_delete(pid):
+    proj = db.session.get(Project, pid) or abort(404)
+    if not user_can_delete_project(current_user, proj):
+        abort(403)
+    name = proj.name
+    delete_project(proj)
+    db.session.commit()
+    flash(f"Проект «{name}» удалён.", "success")
+    return redirect(url_for("projects.manage_list"))
 
 def _create_project_contract(org_id: int, number: str, signed_at=None, service_end=None):
     """Новый договор с одноразовым master-доступом. Коммит делает вызывающий код."""

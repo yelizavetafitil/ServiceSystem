@@ -2,6 +2,7 @@
 
 {% from "macros/forms.html" import csrf_field %}
 {% from "macros/kb_category.html" import kb_category_select %}
+{% from "macros/kb_cover.html" import kb_icon_editor %}
 
 {% block title %}Редактирование — {{ tutorial.title }}{% endblock %}
 
@@ -99,6 +100,11 @@
       </div>
 
     </form>
+
+    <div class="kb-icon-block">
+      <h2 class="section-title">Иконка карточки</h2>
+      {{ kb_icon_editor(tutorial) }}
+    </div>
 
   </div>
 

@@ -34,14 +34,50 @@
        data-target="#tutorials-results"
        data-live-search-history="1">
     {{ kb_category_tabs('cabinet.tutorials', active_category or '', kb_categories) }}
-    <form method="get" action="{{ url_for('cabinet.tutorials') }}">
-      <input type="hidden" name="cat" value="{{ active_category or '' }}" data-live-search-field>
-      {{ live_search_panel('Поиск по статьям и тегам…', search) }}
-    </form>
-    <div id="tutorials-results" class="kb-catalog live-search-results">
+    <div class="kb-catalog-bar">
+      <form method="get" action="{{ url_for('cabinet.tutorials') }}" class="kb-catalog-search">
+        <input type="hidden" name="cat" value="{{ active_category or '' }}" data-live-search-field>
+        {{ live_search_panel('Поиск по статьям и тегам…', search) }}
+      </form>
+      <div class="kb-view" data-kb-view-bar role="group" aria-label="Вид каталога">
+        <button type="button" data-kb-view="3" aria-pressed="true">3 в ряд</button>
+        <button type="button" data-kb-view="2" aria-pressed="false">2 в ряд</button>
+        <button type="button" data-kb-view="list" aria-pressed="false">Списком</button>
+      </div>
+    </div>
+    <div id="tutorials-results" class="kb-catalog kb-catalog--cols-3 live-search-results">
       {% include "cabinet/tutorials_rows.html" %}
     </div>
     </div>
   </div>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var root = document.getElementById('tutorials-results');
+  var bar = document.querySelector('[data-kb-view-bar]');
+  if (!root || !bar) return;
+  var key = 'kb-tutorial-view';
+  function apply(mode) {
+    if (mode !== '2' && mode !== 'list') mode = '3';
+    root.classList.remove('kb-catalog--cols-2', 'kb-catalog--cols-3', 'kb-catalog--list');
+    root.classList.add(mode === 'list' ? 'kb-catalog--list' : 'kb-catalog--cols-' + mode);
+    bar.querySelectorAll('[data-kb-view]').forEach(function (btn) {
+      var on = btn.getAttribute('data-kb-view') === mode;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    try { localStorage.setItem(key, mode); } catch (e) {}
+  }
+  var saved = '3';
+  try { saved = localStorage.getItem(key) || '3'; } catch (e) {}
+  apply(saved);
+  bar.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-kb-view]');
+    if (!btn) return;
+    apply(btn.getAttribute('data-kb-view'));
+  });
+})();
+</script>
 {% endblock %}

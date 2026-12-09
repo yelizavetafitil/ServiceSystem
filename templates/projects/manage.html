@@ -3,7 +3,7 @@
 
 {% block title %}Управление проектами{% endblock %}
 
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=177">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=178">{% endblock %}
 
 {% block content %}
 
@@ -71,7 +71,17 @@
 
             <td>{{ p.deadline.strftime('%d.%m.%Y') if p.deadline else '—' }}</td>
 
-            <td><a href="{{ url_for('projects.manage_edit', pid=p.id) }}">Карточка</a></td>
+            <td class="projects-manage-row-actions">
+              <a href="{{ url_for('projects.manage_edit', pid=p.id) }}">Карточка</a>
+              <form method="post" action="{{ url_for('projects.manage_delete', pid=p.id) }}" class="inline-form"
+                    data-confirm="Удалить «{{ p.name }}» вместе с этапами и задачами? Заявки заказчика останутся. Это нельзя отменить."
+                    data-confirm-title="Удаление проекта"
+                    data-confirm-ok="Удалить"
+                    data-confirm-danger>
+                {{ csrf_field() }}
+                <button type="submit" class="projects-row-delete">Удалить</button>
+              </form>
+            </td>
 
           </tr>
 
@@ -136,6 +146,14 @@
                 <a href="{{ url_for('projects.manage_edit', pid=t.id) }}" class="btn btn-outline btn-xs">Настроить</a>
 
                 <a href="{{ url_for('projects.manage_new', template=t.id) }}" class="btn btn-primary btn-xs">Развернуть</a>
+                <form method="post" action="{{ url_for('projects.manage_delete', pid=t.id) }}" class="inline-form"
+                      data-confirm="Удалить шаблон «{{ t.name }}»? Уже развёрнутые проекты останутся."
+                      data-confirm-title="Удаление шаблона"
+                      data-confirm-ok="Удалить"
+                      data-confirm-danger>
+                  {{ csrf_field() }}
+                  <button type="submit" class="projects-row-delete">Удалить</button>
+                </form>
 
               </div>
 

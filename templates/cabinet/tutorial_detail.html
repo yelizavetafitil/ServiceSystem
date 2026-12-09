@@ -4,6 +4,7 @@
 <div class="container {% if has_structure %}tutorial-layout-wrap{% else %}prose{% endif %}">
   <div class="page-header-actions kb-section-nav-wrap">
     {% set kb_section = 'tutorials' %}
+    {% set kb_edit_href = url_for('admin.tutorial_lesson_edit', lid=current_lesson.id) if current_lesson else (url_for('admin.tutorial_section_edit', sid=current_section.id) if current_section else url_for('admin.tutorial_edit', tid=tutorial.id)) %}
     {% include "cabinet/_kb_nav.html" %}
   </div>
   <a href="{{ url_for('cabinet.tutorials') }}" class="back-link">← К базе знаний</a>

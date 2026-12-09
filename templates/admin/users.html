@@ -6,6 +6,10 @@
 <div class="container">
   <div class="card live-search-root" data-mode="filter">
     <h2>Пользователи</h2>
+    <nav class="kb-cats" aria-label="Сотрудники и заказчики">
+      <a href="{{ url_for('admin.users', tab='own') }}" class="{% if tab == 'own' %}is-active{% endif %}">Сотрудники</a>
+      <a href="{{ url_for('admin.users', tab='external') }}" class="{% if tab == 'external' %}is-active{% endif %}">Заказчики</a>
+    </nav>
     {{ live_search_panel('Поиск по ФИО, email, роли…') }}
     <div class="table-wrap"><table>
       <thead><tr><th>ФИО</th><th>Email</th><th>Роль</th><th>Должность</th><th>Доступ</th><th></th></tr></thead>
@@ -65,8 +69,8 @@
           {% endif %}
         </td>
       </tr>
-      {% endfor %}
-      <tr class="live-search-empty-row" hidden><td colspan="6" class="muted">Пользователи не найдены</td></tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">{% if tab == 'own' %}Сотрудников пока нет.{% else %}Заказчиков пока нет.{% endif %}</td></tr>
       </tbody>
     </table></div>
     <form method="post" action="{{ url_for('admin.user_create') }}" style="margin-top:16px">

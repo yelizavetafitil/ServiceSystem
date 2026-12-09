@@ -2160,6 +2160,11 @@ def user_can_manage_project(user: User, project: Project) -> bool:
     return False
 
 
+def user_can_delete_project(user: User, project: Project | None = None) -> bool:
+    """Удаление проекта — любой аудитор и админ."""
+    return bool(user and (user.is_admin or user.is_auditor))
+
+
 def count_task_links(task: ProjectTask) -> int:
     """Число входящих и исходящих связей задачи."""
     tid = task.id
@@ -2238,6 +2243,93 @@ def change_task_parent(
         sync_calendar_events_for_task(task)
 
     return None, extra
+
+
+def delete_project(project: Project) -> None:
+    """Удалить проект с этапами, задачами и файлами. Заявки заказчика не трогает.
+
+    Коммит делает вызывающий код.
+    """
+    from servicesystem.models import UserNotification
+    from servicesystem.project_management.models import (
+        ProjectCustomField,
+        ProjectStageAttachment,
+        ProjectTaskChecklistItem,
+        ProjectTaskComment,
+        ProjectTaskCustomValue,
+        ProjectTaskStatusEvent,
+        ProjectTimeLog,
+    )
+
+    pid = project.id
+    task_ids = [
+        tid for (tid,) in db.session.query(ProjectTask.id).filter(ProjectTask.project_id == pid).all()
+    ]
+    stage_ids = [
+        sid for (sid,) in db.session.query(ProjectStage.id).filter(ProjectStage.project_id == pid).all()
+    ]
+    storage = get_storage()
+    if task_ids:
+        for att in ProjectTaskAttachment.query.filter(ProjectTaskAttachment.task_id.in_(task_ids)).all():
+            try:
+                storage.delete(task_attachment_path(att))
+            except Exception:
+                pass
+    if stage_ids:
+        for att in ProjectStageAttachment.query.filter(ProjectStageAttachment.stage_id.in_(stage_ids)).all():
+            try:
+                storage.delete(stage_attachment_path(att))
+            except Exception:
+                pass
+        ProjectStageAttachment.query.filter(ProjectStageAttachment.stage_id.in_(stage_ids)).delete(
+            synchronize_session=False
+        )
+    if task_ids:
+        UserNotification.query.filter(
+            UserNotification.entity_type == "task",
+            UserNotification.entity_id.in_(task_ids),
+        ).delete(synchronize_session=False)
+        ProjectTaskLink.query.filter(
+            or_(
+                ProjectTaskLink.from_task_id.in_(task_ids),
+                ProjectTaskLink.to_task_id.in_(task_ids),
+            )
+        ).delete(synchronize_session=False)
+        ProjectCalendarEvent.query.filter(ProjectCalendarEvent.task_id.in_(task_ids)).delete(
+            synchronize_session=False
+        )
+        ProjectTaskCollaborator.query.filter(ProjectTaskCollaborator.task_id.in_(task_ids)).delete(
+            synchronize_session=False
+        )
+        ProjectTaskAttachment.query.filter(ProjectTaskAttachment.task_id.in_(task_ids)).delete(
+            synchronize_session=False
+        )
+        ProjectTaskComment.query.filter(ProjectTaskComment.task_id.in_(task_ids)).delete(
+            synchronize_session=False
+        )
+        ProjectTaskCustomValue.query.filter(ProjectTaskCustomValue.task_id.in_(task_ids)).delete(
+            synchronize_session=False
+        )
+        ProjectTimeLog.query.filter(ProjectTimeLog.task_id.in_(task_ids)).delete(synchronize_session=False)
+        ProjectTaskStatusEvent.query.filter(ProjectTaskStatusEvent.task_id.in_(task_ids)).delete(
+            synchronize_session=False
+        )
+        ProjectTaskChecklistItem.query.filter(ProjectTaskChecklistItem.task_id.in_(task_ids)).delete(
+            synchronize_session=False
+        )
+        ProjectTask.query.filter(ProjectTask.id.in_(task_ids)).update(
+            {ProjectTask.parent_id: None},
+            synchronize_session=False,
+        )
+        ProjectTask.query.filter(ProjectTask.id.in_(task_ids)).delete(synchronize_session=False)
+    ProjectStage.query.filter_by(project_id=pid).delete(synchronize_session=False)
+    ProjectMember.query.filter_by(project_id=pid).delete(synchronize_session=False)
+    ProjectCustomField.query.filter_by(project_id=pid).delete(synchronize_session=False)
+    Project.query.filter(Project.template_source_id == pid).update(
+        {Project.template_source_id: None},
+        synchronize_session=False,
+    )
+    db.session.delete(project)
 
 
 def delete_project_task(task: ProjectTask) -> None:

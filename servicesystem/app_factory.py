@@ -67,6 +67,24 @@ def create_app(config_class=Config):
     def _kb_category_tone(value) -> str:
         return kb_category_tone(value)
 
+    from servicesystem.kb_icons import cover_kind, cover_token, kb_icon_presets, kb_icon_svg
+
+    @app.template_global("kb_icon_presets")
+    def _kb_icon_presets():
+        return kb_icon_presets()
+
+    @app.template_global("kb_icon_svg")
+    def _kb_icon_svg(key):
+        return kb_icon_svg(key)
+
+    @app.template_global("cover_kind")
+    def _cover_kind(value):
+        return cover_kind(value)
+
+    @app.template_global("cover_token")
+    def _cover_token(value):
+        return cover_token(value)
+
     @app.template_global("can_open_project_task")
     def can_open_project_task(task) -> bool:
         """Можно ли открыть карточку задачи (иначе ссылку делаем неактивной)."""
@@ -266,6 +284,7 @@ def _apply_schema_patches():
         """,
         "CREATE INDEX IF NOT EXISTS ix_tutorial_sections_tutorial_id ON tutorial_sections (tutorial_id)",
         "ALTER TABLE tutorial_sections ADD COLUMN IF NOT EXISTS content_md TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE tutorials ADD COLUMN IF NOT EXISTS cover_icon VARCHAR(128)",
         """
         CREATE TABLE IF NOT EXISTS tutorial_lessons (
           id SERIAL PRIMARY KEY,

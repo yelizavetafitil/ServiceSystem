@@ -1,0 +1,104 @@
+{% macro kb_card_cover(item) %}
+{% set tone = kb_category_tone(item.category) %}
+<span class="kb-card-cover kb-card-cover--{{ tone }}" aria-hidden="true">
+  {% if cover_kind(item.cover_icon) == 'preset' %}
+  {{ kb_icon_svg(cover_token(item.cover_icon)) }}
+  {% elif cover_kind(item.cover_icon) == 'file' %}
+  <img src="{{ url_for('cabinet.kb_icon_file', filename=cover_token(item.cover_icon)) }}" alt="">
+  {% endif %}
+</span>
+{% endmacro %}
+
+{% macro kb_icon_editor(tutorial=None) %}
+{% from "macros/forms.html" import csrf_field %}
+{% set kind = cover_kind(tutorial.cover_icon) if tutorial else None %}
+{% set token = cover_token(tutorial.cover_icon) if kind else '' %}
+<div class="kb-icon-field"{% if not tutorial %} data-kb-icon-live{% endif %}>
+  <p class="hint">Частая иконка ставится сразу. Свой файл заменяет её. Без иконки на карточке остаётся цвет категории.</p>
+  <div class="kb-icon-panel">
+    <div class="kb-icon-preview{% if not kind %} is-empty{% endif %}" data-kb-icon-preview aria-hidden="true">
+      {% if kind == 'preset' %}{{ kb_icon_svg(token) }}
+      {% elif kind == 'file' %}<img src="{{ url_for('cabinet.kb_icon_file', filename=token) }}" alt="">{% endif %}
+    </div>
+    <div class="kb-icon-panel-body">
+      {% if tutorial %}
+      <form method="post" action="{{ url_for('admin.tutorial_icon', tid=tutorial.id) }}">
+        {{ csrf_field() }}
+        <div class="kb-icon-picker" role="group" aria-label="Частые иконки">
+          {% for key, label in kb_icon_presets() %}
+          <button type="submit" name="preset" value="{{ key }}" title="{{ label }}"
+                  class="kb-icon-choice{% if kind == 'preset' and token == key %} is-current{% endif %}">
+            {{ kb_icon_svg(key) }}
+            <span class="sr-only">{{ label }}</span>
+          </button>
+          {% endfor %}
+        </div>
+      </form>
+      <form method="post" action="{{ url_for('admin.tutorial_icon', tid=tutorial.id) }}" enctype="multipart/form-data" class="kb-icon-upload">
+        {{ csrf_field() }}
+        <input type="file" name="icon" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Свой файл иконки">
+        <button class="btn btn-outline btn-sm" type="submit">Загрузить</button>
+      </form>
+      {% if kind %}
+      <form method="post" action="{{ url_for('admin.tutorial_icon', tid=tutorial.id) }}" class="kb-icon-clear"
+            data-confirm="Убрать иконку с карточки?"
+            data-confirm-title="Удаление иконки"
+            data-confirm-ok="Удалить"
+            data-confirm-danger>
+        {{ csrf_field() }}
+        <input type="hidden" name="action" value="clear">
+        <button class="btn btn-outline btn-sm btn-danger-text" type="submit">Удалить иконку</button>
+      </form>
+      {% endif %}
+      {% else %}
+      <div class="kb-icon-picker" role="radiogroup" aria-label="Частые иконки">
+        {% for key, label in kb_icon_presets() %}
+        <label class="kb-icon-choice" title="{{ label }}">
+          <input type="radio" name="preset" value="{{ key }}">
+          {{ kb_icon_svg(key) }}
+          <span class="sr-only">{{ label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      <div class="kb-icon-upload">
+        <input type="file" name="icon" class="form-control" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Свой файл иконки">
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% if not tutorial %}
+<script>
+(function () {
+  var field = document.querySelector('[data-kb-icon-live]');
+  if (!field) return;
+  var preview = field.querySelector('[data-kb-icon-preview]');
+  var file = field.querySelector('input[type="file"]');
+  function showEmpty() {
+    preview.classList.add('is-empty');
+    preview.replaceChildren();
+  }
+  function showNode(node) {
+    preview.classList.remove('is-empty');
+    preview.replaceChildren(node);
+  }
+  field.querySelectorAll('input[name="preset"]').forEach(function (input) {
+    input.addEventListener('change', function () {
+      if (file) file.value = '';
+      var svg = input.parentElement.querySelector('svg');
+      if (svg) showNode(svg.cloneNode(true));
+    });
+  });
+  if (file) file.addEventListener('change', function () {
+    var chosen = file.files && file.files[0];
+    field.querySelectorAll('input[name="preset"]').forEach(function (input) { input.checked = false; });
+    if (!chosen) { showEmpty(); return; }
+    var img = document.createElement('img');
+    img.alt = '';
+    img.src = URL.createObjectURL(chosen);
+    showNode(img);
+  });
+})();
+</script>
+{% endif %}
+{% endmacro %}
