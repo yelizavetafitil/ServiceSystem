@@ -5,6 +5,13 @@
 ## Быстрый старт (Docker)
 
 ```bash
+cp .env.example .env
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Вставьте выведенную строку в `.env` как `SECRET_KEY`. Для локального HTTP без этого ключа можно временно поставить `ALLOW_INSECURE_DEV=1` (не для сети и не вместе с `FORCE_HTTPS=1`).
+
+```bash
 docker compose build web
 docker compose up -d db web
 docker compose --profile seed run --rm seed
@@ -47,6 +54,8 @@ docker compose --profile seed run --rm seed python seed.py --force
 ```
 
 ## Тестовые учётные записи
+
+Только для локальной демо-базы (`seed` / `database/servicesystem_seed.sql`). На стенде, доступном не только с localhost, эти пароли нужно сменить до запуска, а `seed` не выполнять.
 
 | Роль | Email | Пароль |
 |------|-------|--------|

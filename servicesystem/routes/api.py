@@ -1,4 +1,5 @@
 """REST API for LLM/RAG integration (TZ section 4)."""
+import hmac
 from functools import wraps
 
 from flask import Blueprint, current_app, g, jsonify, request
@@ -136,8 +137,8 @@ def api_auth_required(fn):
         auth = request.headers.get("Authorization", "")
         if auth.lower().startswith("bearer "):
             key = auth[7:].strip()
-        configured = current_app.config.get("LLM_API_KEY")
-        if configured and key and key == configured:
+        configured = current_app.config.get("LLM_API_KEY") or ""
+        if configured and key and len(key) <= 512 and hmac.compare_digest(key.encode(), configured.encode()):
             g.llm_service = True
             return fn(*args, **kwargs)
         if not current_user.is_authenticated:
@@ -254,11 +255,20 @@ def api_docs():
 def api_docs_ui():
     return """
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>ServiceSystem API</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css"></head>
-<body><div id="swagger-ui"></div>
-<script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
-<script>SwaggerUIBundle({url:'/api/v1/docs',dom_id:'#swagger-ui'})</script>
+<html lang="ru"><head><meta charset="utf-8"><title>ServiceSystem API</title>
+<style>body{font-family:sans-serif;max-width:42rem;margin:2rem auto;line-height:1.45}code{background:#f3f4f6;padding:.1rem .3rem}</style>
+</head><body>
+<h1>ServiceSystem API</h1>
+<p>Спецификация: <a href="/api/v1/docs">/api/v1/docs</a> (OpenAPI JSON).</p>
+<p>Доступ к данным: сессия после входа или заголовок <code>X-API-Key</code>.</p>
+<ul>
+<li><code>GET /api/v1/tickets</code></li>
+<li><code>GET /api/v1/tickets/{id}</code></li>
+<li><code>GET /api/v1/knowledge</code></li>
+<li><code>GET /api/v1/knowledge/{slug}</code></li>
+<li><code>GET /api/v1/videos</code></li>
+<li><code>GET /api/v1/videos/{slug}</code></li>
+</ul>
 </body></html>
 """
 
@@ -270,7 +280,11 @@ def api_tickets():
     status = request.args.get("status")
     if status:
         q = q.filter_by(status=status)
-    limit = min(int(request.args.get("limit", 50)), 200)
+    try:
+        limit = int(request.args.get("limit", 50))
+    except (TypeError, ValueError):
+        limit = 50
+    limit = min(max(limit, 1), 200)
     items = q.order_by(Ticket.created_at.desc()).limit(limit).all()
     return jsonify([_ticket_payload(t) for t in items])
 

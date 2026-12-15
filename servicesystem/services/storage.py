@@ -1,5 +1,6 @@
 """Storage backend abstraction (local FS or S3-compatible object storage)."""
 import os
+import tempfile
 from abc import ABC, abstractmethod
 
 from flask import current_app
@@ -34,7 +35,14 @@ class LocalStorageBackend(StorageBackend):
         self.base_path = base_path
 
     def _full(self, rel_path: str) -> str:
-        return os.path.join(self.base_path, rel_path.replace("/", os.sep))
+        rel = (rel_path or "").replace("\\", "/").strip()
+        if not rel or rel.startswith("/") or any(part in ("", ".", "..") for part in rel.split("/")):
+            raise ValueError("invalid storage path")
+        base = os.path.realpath(self.base_path)
+        full = os.path.realpath(os.path.join(base, *rel.split("/")))
+        if full != base and not full.startswith(base + os.sep):
+            raise ValueError("invalid storage path")
+        return full
 
     def ensure_dir(self, *parts: str) -> str:
         path = os.path.join(self.base_path, *parts)
@@ -53,7 +61,10 @@ class LocalStorageBackend(StorageBackend):
         return self._full(rel_path)
 
     def exists(self, rel_path: str) -> bool:
-        return os.path.isfile(self._full(rel_path))
+        try:
+            return os.path.isfile(self._full(rel_path))
+        except ValueError:
+            return False
 
     def save_file(self, rel_path: str, file_obj) -> int:
         path = self._full(rel_path)
@@ -104,11 +115,13 @@ class S3StorageBackend(StorageBackend):
         self.client = boto3.client("s3", **kwargs)
         self.bucket = bucket
         self.prefix = prefix.rstrip("/")
-        self._cache_dir = os.path.join(os.environ.get("UPLOAD_FOLDER", "/tmp"), ".s3cache")
+        self._cache_dir = os.path.join(os.environ.get("UPLOAD_FOLDER") or tempfile.gettempdir(), ".s3cache")
         os.makedirs(self._cache_dir, exist_ok=True)
 
     def _key(self, rel_path: str) -> str:
-        rel = rel_path.replace("\\", "/").lstrip("/")
+        rel = (rel_path or "").replace("\\", "/").strip().lstrip("/")
+        if not rel or any(part in ("", ".", "..") for part in rel.split("/")):
+            raise ValueError("invalid storage path")
         return f"{self.prefix}/{rel}" if self.prefix else rel
 
     def ensure_dir(self, *parts: str) -> str:

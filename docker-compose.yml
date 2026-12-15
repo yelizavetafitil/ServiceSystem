@@ -6,15 +6,15 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: servicesystem
-      POSTGRES_PASSWORD: servicesystem
-      POSTGRES_DB: servicesystem
+      POSTGRES_USER: ${POSTGRES_USER:-servicesystem}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-servicesystem}
+      POSTGRES_DB: ${POSTGRES_DB:-servicesystem}
     volumes:
       - pg_data:/var/lib/postgresql/data
     networks:
       - ssnet
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U servicesystem -d servicesystem"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -25,12 +25,14 @@ services:
     ports:
       - "${WEB_PORT:-8095}:5000"
     environment:
-      DATABASE_URL: postgresql+psycopg2://servicesystem:servicesystem@db:5432/servicesystem
-      SECRET_KEY: ${SECRET_KEY:-change-me-in-production-servicesystem}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-servicesystem}:${POSTGRES_PASSWORD:-servicesystem}@db:5432/${POSTGRES_DB:-servicesystem}
+      SECRET_KEY: ${SECRET_KEY:-}
+      ALLOW_INSECURE_DEV: ${ALLOW_INSECURE_DEV:-0}
       UPLOAD_FOLDER: /app/data/uploads
       APP_NAME: "ПРОГРЕСС"
       ORG_NAME: 'РУП «Белнипиэнергопром»'
       FORCE_HTTPS: ${FORCE_HTTPS:-0}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
       MAIL_ENABLED: ${MAIL_ENABLED:-0}
       STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
       # В проде держать 0: иначе на каждом запросе Jinja трогает mtime шаблонов (тормоза на bind-mount).
@@ -58,9 +60,9 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_HOST: db
-      POSTGRES_USER: servicesystem
-      POSTGRES_PASSWORD: servicesystem
-      POSTGRES_DB: servicesystem
+      POSTGRES_USER: ${POSTGRES_USER:-servicesystem}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-servicesystem}
+      POSTGRES_DB: ${POSTGRES_DB:-servicesystem}
       BACKUP_DIR: /app/data/backups
     volumes:
       - upload_data:/app/data/uploads
@@ -77,8 +79,9 @@ services:
     build: .
     profiles: ["seed"]
     environment:
-      DATABASE_URL: postgresql+psycopg2://servicesystem:servicesystem@db:5432/servicesystem
-      SECRET_KEY: ${SECRET_KEY:-change-me-in-production-servicesystem}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-servicesystem}:${POSTGRES_PASSWORD:-servicesystem}@db:5432/${POSTGRES_DB:-servicesystem}
+      SECRET_KEY: ${SECRET_KEY:-}
+      ALLOW_INSECURE_DEV: ${ALLOW_INSECURE_DEV:-0}
       UPLOAD_FOLDER: /app/data/uploads
     volumes:
       - upload_data:/app/data/uploads

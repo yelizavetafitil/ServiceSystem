@@ -1240,7 +1240,12 @@ def cms_image_upload():
 @login_required
 def cms_image_serve(filename):
     """Serve CMS images to staff and customers with article access (any logged-in)."""
-    if "/" in filename or ".." in filename:
+    import os
+
+    if "/" in filename or "\\" in filename or ".." in filename or os.path.basename(filename) != filename:
+        abort(404)
+    ext = os.path.splitext(filename)[1].lower()
+    if ext not in CMS_IMAGE_EXTENSIONS:
         abort(404)
     storage = get_storage()
     rel = f"cms/{filename}"
@@ -1289,8 +1294,9 @@ def cms_import_docx():
             "images_count": result.get("images_count", 0),
             "images": result.get("images", []),
         })
-    except Exception as e:
-        return jsonify({"error": f"Ошибка конвертации: {str(e)}"}), 500
+    except Exception:
+        current_app.logger.exception("docx import failed")
+        return jsonify({"error": "Не удалось конвертировать документ."}), 500
 
 
 @bp.route("/news")

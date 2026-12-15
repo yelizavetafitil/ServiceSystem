@@ -5,7 +5,7 @@ from flask import Blueprint, current_app, jsonify, request
 from flask_login import current_user, login_required
 
 from servicesystem.decorators import upload_access_required
-from servicesystem.extensions import csrf, db
+from servicesystem.extensions import db
 from servicesystem.models import TicketAttachment, TicketResponseFile, UploadSession
 from servicesystem.services.audit import unique_filename
 from servicesystem.services.files import validate_upload
@@ -32,14 +32,56 @@ def _validate_upload_session(sess: UploadSession | None):
     return None
 
 
+def claim_pending_attachment(att_id, user_id) -> TicketAttachment | None:
+    """Bind only an upload this user finished and that is not on a ticket yet."""
+    try:
+        aid = int(att_id)
+    except (TypeError, ValueError):
+        return None
+    att = db.session.get(TicketAttachment, aid)
+    if not att or att.ticket_id is not None:
+        return None
+    sess = UploadSession.query.filter_by(
+        stored_name=att.stored_name,
+        user_id=user_id,
+        context="ticket",
+        completed=True,
+    ).first()
+    if not sess:
+        return None
+    return att
+
+
+def claim_pending_response_file(file_id, user_id, ticket_id: int) -> TicketResponseFile | None:
+    try:
+        fid = int(file_id)
+    except (TypeError, ValueError):
+        return None
+    rf = db.session.get(TicketResponseFile, fid)
+    if not rf or rf.uploaded_by_id != user_id:
+        return None
+    if rf.ticket_id not in (None, ticket_id):
+        return None
+    return rf
+
+
 @bp.route("/init", methods=["POST"])
 @login_required
 @upload_access_required
 def init_upload():
-    data = request.get_json(force=True)
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "invalid json"}), 400
     original_name = data.get("filename", "file")
-    total_size = int(data.get("total_size", 0))
-    context = data.get("context", "ticket")
+    try:
+        total_size = int(data.get("total_size") or 0)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Некорректный размер файла"}), 400
+    context = data.get("context") or "ticket"
+    if context not in ("ticket", "response"):
+        return jsonify({"error": "invalid context"}), 400
+    if context == "response" and not current_user.is_staff:
+        return jsonify({"error": "forbidden"}), 403
     err = validate_upload(original_name, total_size)
     if err:
         return jsonify({"error": err}), 400
@@ -77,7 +119,6 @@ def upload_status(session_id):
 
 @bp.route("/chunk/<session_id>", methods=["POST"])
 @login_required
-@csrf.exempt
 def upload_chunk(session_id):
     sess = db.session.get(UploadSession, session_id)
     err = _validate_upload_session(sess)
@@ -88,9 +129,10 @@ def upload_chunk(session_id):
         offset = int(request.headers.get("X-Offset", sess.received_bytes))
     except (TypeError, ValueError):
         return jsonify({"error": "invalid offset"}), 400
-    if offset < 0 or offset > sess.total_size:
-        return jsonify({"error": "invalid offset"}), 400
-    if offset + len(chunk) > sess.total_size + current_app.config.get("CHUNK_SIZE", 0):
+    if offset != sess.received_bytes:
+        return jsonify({"error": "invalid offset", "received": sess.received_bytes}), 409
+    chunk_limit = current_app.config.get("CHUNK_SIZE", 8 * 1024 * 1024)
+    if not chunk or len(chunk) > chunk_limit or offset + len(chunk) > sess.total_size:
         return jsonify({"error": "chunk exceeds declared size"}), 400
     subdir = "tickets" if sess.context == "ticket" else "responses"
     rel = f"{subdir}/{sess.stored_name}"
@@ -113,11 +155,9 @@ def finalize_upload(session_id):
         return err
     if not sess.completed:
         return jsonify({"error": "not complete"}), 400
-    data = request.get_json(force=True) or {}
-    ticket_id = data.get("ticket_id")
     if sess.context == "ticket":
         att = TicketAttachment(
-            ticket_id=ticket_id,
+            ticket_id=None,
             original_name=sess.original_name,
             stored_name=sess.stored_name,
             mime_type=sess.mime_type,
@@ -128,7 +168,7 @@ def finalize_upload(session_id):
         result = {"attachment_id": att.id}
     else:
         rf = TicketResponseFile(
-            ticket_id=ticket_id,
+            ticket_id=None,
             original_name=sess.original_name,
             stored_name=sess.stored_name,
             mime_type=sess.mime_type,

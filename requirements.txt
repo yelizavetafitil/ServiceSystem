@@ -13,4 +13,5 @@ python-dotenv==1.2.2
 markdown==3.8.1
 bleach==6.4.0
 email-validator==2.2.0
-urllib3>=2.8.0,<3
+dnspython==2.9.2
+urllib3==2.8.1

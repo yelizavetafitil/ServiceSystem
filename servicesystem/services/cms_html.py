@@ -289,7 +289,12 @@ def _fix_center_in_code_html(html: str) -> str:
         src = _preprocess_cms_markdown(raw)
         inner = md_lib.markdown(src, extensions=_MD_EXTENSIONS)
         inner = _postprocess_html(inner)
-        cleaned = bleach.clean(inner, tags=_CMS_ALLOWED_TAGS, attributes=_CMS_ALLOWED_ATTRS)
+        cleaned = bleach.clean(
+            inner,
+            tags=_CMS_ALLOWED_TAGS,
+            attributes=_CMS_ALLOWED_ATTRS,
+            protocols=["http", "https", "mailto"],
+        )
         return cleaned if cleaned.strip() else match.group(0)
 
     return re.sub(
@@ -307,4 +312,9 @@ def render_cms_markdown(text: str) -> str:
     html = md_lib.markdown(src, extensions=_MD_EXTENSIONS)
     html = _postprocess_html(html)
     html = _fix_center_in_code_html(html)
-    return bleach.clean(html, tags=_CMS_ALLOWED_TAGS, attributes=_CMS_ALLOWED_ATTRS)
+    return bleach.clean(
+        html,
+        tags=_CMS_ALLOWED_TAGS,
+        attributes=_CMS_ALLOWED_ATTRS,
+        protocols=["http", "https", "mailto"],
+    )

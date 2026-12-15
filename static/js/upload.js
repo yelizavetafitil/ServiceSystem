@@ -106,7 +106,10 @@
         });
         const init = await initRes.json();
         if (!initRes.ok) {
-          row.insertAdjacentHTML('beforeend', `<span class="upload-error">${init.error || 'Ошибка'}</span>`);
+          const err = document.createElement('span');
+          err.className = 'upload-error';
+          err.textContent = init.error || 'Ошибка';
+          row.appendChild(err);
           return;
         }
         sessionId = init.session_id;

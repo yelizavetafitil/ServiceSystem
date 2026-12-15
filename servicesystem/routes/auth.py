@@ -1,13 +1,31 @@
 from datetime import datetime, timezone
 
-from flask import Blueprint, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required, login_user, logout_user
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from servicesystem.extensions import db
 from servicesystem.models import Contract, User, utcnow
 from servicesystem.services.audit import log_audit
+from servicesystem.services.rate_limit import clear, hit, too_many
 
 bp = Blueprint("auth", __name__)
+
+_DUMMY_PASSWORD_HASH = generate_password_hash("not-a-real-user-password")
+_LOGIN_WINDOW = 15 * 60
+_LOGIN_LIMIT = 8
+
+
+def _client_ip() -> str:
+    if current_app.config.get("TRUST_PROXY"):
+        forwarded = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        if forwarded:
+            return forwarded[:64]
+    return (request.remote_addr or "unknown")[:64]
+
+
+def _locked(bucket: str, limit: int = _LOGIN_LIMIT) -> bool:
+    return too_many(bucket, limit=limit, window_sec=_LOGIN_WINDOW)
 
 
 @bp.after_request
@@ -43,10 +61,15 @@ def login():
 
 
 def _master_login():
+    ip = _client_ip()
+    if _locked(f"login:{ip}"):
+        flash("Слишком много попыток. Повторите через 15 минут.", "danger")
+        return redirect(url_for("auth.login"))
     master_login = request.form.get("master_login", "").strip()
     master_password = request.form.get("master_password", "")
     contract = Contract.query.filter_by(master_login=master_login).first()
     if not contract or not contract.check_master_password(master_password):
+        hit(f"login:{ip}")
         flash("Неверный мастер-ключ организации.", "danger")
         return redirect(url_for("auth.login"))
     if contract.is_blocked:
@@ -55,17 +78,30 @@ def _master_login():
     if contract.is_master_key_expired:
         flash("Срок действия мастер-ключа истёк. Обратитесь к администратору.", "danger")
         return redirect(url_for("auth.login"))
+    session.clear()
     session["master_contract_id"] = contract.id
+    session.permanent = True
     log_audit(None, "master_login", "contract", contract.id, f"org={contract.organization.name}")
     db.session.commit()
     return redirect(url_for("auth.register"))
 
 
 def _personal_login():
+    ip = _client_ip()
     email = request.form.get("email", "").strip().lower()
     password = request.form.get("password", "")
+    if _locked(f"login:{ip}") or _locked(f"login-email:{email}"):
+        flash("Слишком много попыток. Повторите через 15 минут.", "danger")
+        return redirect(url_for("auth.login"))
     user = User.query.filter_by(email=email).first()
-    if not user or not user.check_password(password):
+    if user is None:
+        check_password_hash(_DUMMY_PASSWORD_HASH, password)
+        password_ok = False
+    else:
+        password_ok = user.check_password(password)
+    if not password_ok:
+        hit(f"login:{ip}")
+        hit(f"login-email:{email}")
         flash("Неверный email или пароль.", "danger")
         return redirect(url_for("auth.login"))
     if user.is_customer:
@@ -97,6 +133,8 @@ def _personal_login():
     if not user.is_active:
         flash("Учётная запись отключена. Обратитесь к администратору.", "danger")
         return redirect(url_for("auth.login"))
+    clear(f"login-email:{email}")
+    session.clear()
     login_user(user, remember=False)
     session.permanent = True
     user.last_login_at = utcnow()
@@ -117,6 +155,10 @@ def register():
         return redirect(url_for("auth.login"))
 
     if request.method == "POST":
+        if _locked(f"register:{_client_ip()}", limit=20):
+            flash("Слишком много попыток регистрации. Повторите через 15 минут.", "danger")
+            return redirect(url_for("auth.register"))
+        hit(f"register:{_client_ip()}")
         email = request.form.get("email", "").strip().lower()
         if User.query.filter_by(email=email).first():
             flash("Пользователь с таким email уже зарегистрирован.", "danger")
@@ -170,7 +212,7 @@ def register():
     )
 
 
-@bp.route("/logout")
+@bp.route("/logout", methods=["POST"])
 @login_required
 def logout():
     log_audit(current_user.id, "logout")

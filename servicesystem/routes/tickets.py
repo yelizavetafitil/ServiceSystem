@@ -324,12 +324,15 @@ def create():
         on_ticket_created_hook(ticket)
         attachment_ids = request.form.get("attachment_ids", "")
         if attachment_ids:
+            from servicesystem.routes.uploads import claim_pending_attachment
+
             for aid in attachment_ids.split(","):
                 aid = aid.strip()
-                if aid:
-                    att = db.session.get(TicketAttachment, int(aid))
-                    if att and att.ticket_id is None:
-                        att.ticket_id = ticket.id
+                if not aid:
+                    continue
+                att = claim_pending_attachment(aid, current_user.id)
+                if att:
+                    att.ticket_id = ticket.id
         meta = (
             f"ФИО: {current_user.full_name}; Должность: {current_user.position}; "
             f"Орг: {current_user.organization.name if current_user.organization else '—'}; "
@@ -366,9 +369,10 @@ def detail(tid):
     else:
         history = ticket.history.all()
     executors = User.query.filter_by(role="executor", is_active=True).all() if current_user.is_auditor else []
-    import markdown
-    desc_html = markdown.markdown(ticket.description_md or "", extensions=["fenced_code"])
-    resp_html = markdown.markdown(ticket.response_text_md or "", extensions=["fenced_code"]) if ticket.response_text_md else None
+    from servicesystem.services.cms_html import render_cms_markdown
+
+    desc_html = render_cms_markdown(ticket.description_md or "")
+    resp_html = render_cms_markdown(ticket.response_text_md) if ticket.response_text_md else None
     return render_template(
         "tickets/detail.html",
         ticket=ticket,
@@ -409,8 +413,10 @@ def respond(tid):
         if rf.id not in keep_ids:
             rf.ticket_id = None
     for fid in keep_ids:
-        rf = db.session.get(TicketResponseFile, fid)
-        if rf and (rf.ticket_id is None or rf.ticket_id == ticket.id):
+        from servicesystem.routes.uploads import claim_pending_response_file
+
+        rf = claim_pending_response_file(fid, current_user.id, ticket.id)
+        if rf:
             rf.ticket_id = ticket.id
 
     if current_user.is_executor:
@@ -564,7 +570,9 @@ def download_attachment(tid, aid):
     if not att or att.ticket_id != tid:
         abort(404)
     path = get_storage().read_path(f"tickets/{att.stored_name}")
-    return send_file(path, as_attachment=True, download_name=att.original_name)
+    from servicesystem.services.files import safe_download_name
+
+    return send_file(path, as_attachment=True, download_name=safe_download_name(att.original_name), mimetype="application/octet-stream")
 
 
 @bp.route("/<int:tid>/response-file/<int:fid>")
@@ -577,4 +585,6 @@ def download_response_file(tid, fid):
     if not f or f.ticket_id != tid:
         abort(404)
     path = get_storage().read_path(f"responses/{f.stored_name}")
-    return send_file(path, as_attachment=True, download_name=f.original_name)
+    from servicesystem.services.files import safe_download_name
+
+    return send_file(path, as_attachment=True, download_name=safe_download_name(f.original_name), mimetype="application/octet-stream")

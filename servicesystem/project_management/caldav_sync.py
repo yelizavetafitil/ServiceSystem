@@ -1,15 +1,16 @@
 """CalDAV / ICS двусторонняя синхронизация (ТЗ 3.3)."""
 from __future__ import annotations
 
-import base64
+import logging
 import re
-import urllib.error
-import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 from servicesystem.extensions import db
 from servicesystem.project_management.models import ProjectCalendarEvent, ProjectCalendarFeed, ProjectTask
 from servicesystem.project_management.services import build_ics_for_user, sync_calendar_events_for_task
+from servicesystem.services.net_guard import fetch_public_http
+
+logger = logging.getLogger(__name__)
 
 _UID_TASK_RE = re.compile(r"project-task-(\d+)-(\d+)@servicesystem", re.I)
 
@@ -53,15 +54,13 @@ def parse_ics_events(ics_text: str) -> list[dict]:
 
 
 def _http_request(url: str, method: str = "GET", data: bytes | None = None, auth: tuple[str, str] | None = None) -> bytes:
-    req = urllib.request.Request(url, data=data, method=method)
-    req.add_header("User-Agent", "ServiceSystem-Projects/1.0")
-    if data:
-        req.add_header("Content-Type", "text/calendar; charset=utf-8")
-    if auth and auth[0]:
-        token = base64.b64encode(f"{auth[0]}:{auth[1] or ''}".encode()).decode("ascii")
-        req.add_header("Authorization", f"Basic {token}")
-    with urllib.request.urlopen(req, timeout=45) as resp:
-        return resp.read()
+    return fetch_public_http(
+        url,
+        method=method,
+        data=data,
+        auth=auth,
+        content_type="text/calendar; charset=utf-8" if data is not None else None,
+    )
 
 
 def _normalize_feed_url(url: str) -> str:
@@ -133,7 +132,7 @@ def push_task_to_user_feeds(task: ProjectTask) -> int:
         try:
             _http_request(f"{base}/{uid_str}.ics", method="PUT", data=_event_ics_body(ev), auth=auth)
             pushed += 1
-        except urllib.error.HTTPError:
+        except ValueError:
             continue
     return pushed
 
@@ -154,7 +153,7 @@ def push_events_to_caldav(feed: ProjectCalendarFeed, user_id: int) -> int:
         try:
             _http_request(target, method="PUT", data=_event_ics_body(ev), auth=auth)
             pushed += 1
-        except urllib.error.HTTPError:
+        except ValueError:
             continue
     return pushed
 
@@ -183,11 +182,19 @@ def sync_caldav_feed(user, feed: ProjectCalendarFeed | None) -> dict:
         feed.last_sync_message = msg
         result["message"] = msg
         db.session.commit()
-    except Exception as exc:
+    except ValueError as exc:
         db.session.rollback()
-        msg = str(exc)[:500]
+        msg = str(exc)[:200]
         if feed:
             feed.last_sync_message = f"Ошибка: {msg}"
+            db.session.commit()
+        return {"ok": False, "error": msg}
+    except Exception:
+        logger.exception("caldav sync failed")
+        db.session.rollback()
+        msg = "Ошибка синхронизации. Подробности в журнале сервера."
+        if feed:
+            feed.last_sync_message = msg
             db.session.commit()
         return {"ok": False, "error": msg}
     return result

@@ -1860,8 +1860,8 @@ def task_detail(tid):
     desc_ids = {c.id for c in iter_task_descendants(task)} | {task.id}
     hierarchy_parents = [t for t in sibling_tasks if t.id not in desc_ids]
     task_link_count = count_task_links(task)
-    offer_sibling = bool(request.args.get("offer_sibling")) and bool(task.parent_id)
-    offer_child = bool(request.args.get("offer_child")) and not bool(task.parent_id)
+    offer_sibling = request.args.get("offer_sibling") == "1" and bool(task.parent_id)
+    offer_child = request.args.get("offer_child") == "1" and not bool(task.parent_id)
     sibling_new_url = None
     child_new_url = None
     if offer_sibling and task.parent_id:

@@ -85,7 +85,10 @@
       {% else %}
       <a href="{{ url_for('cabinet.dashboard') }}" class="user-pill" title="Личный кабинет">{{ current_user.full_name }}</a>
       {% endif %}
-      <a href="{{ url_for('auth.logout') }}" class="btn btn-sm btn-outline">Выход</a>
+      <form method="post" action="{{ url_for('auth.logout') }}" style="display:inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sm btn-outline">Выход</button>
+      </form>
     </div>
   </header>
   {% if maintenance_banner %}

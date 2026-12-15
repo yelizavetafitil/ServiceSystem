@@ -1,7 +1,8 @@
 import os
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
-from flask import Flask, render_template, request
+from flask import Flask, redirect, render_template, request
 from flask_login import current_user
 
 from sqlalchemy import text
@@ -12,14 +13,76 @@ from servicesystem.models import User
 from flask_wtf.csrf import CSRFError
 
 
+def _cookie_secure(app) -> bool:
+    raw = app.config.get("SESSION_COOKIE_SECURE")
+    if raw in ("auto", None):
+        return bool(app.config.get("FORCE_HTTPS"))
+    return raw in (True, "1", "true", "yes", "on")
+
+
+def _reject_weak_secret(app) -> None:
+    key = str(app.config.get("SECRET_KEY") or "")
+    banned = {
+        "dev-change-me-in-production",
+        "change-me-in-production-servicesystem",
+        "secret",
+        "changeme",
+    }
+    if len(key) >= 32 and key not in banned:
+        return
+    if app.config.get("ALLOW_INSECURE_DEV") and not app.config.get("FORCE_HTTPS"):
+        app.logger.warning(
+            "SECRET_KEY is a known or short default. Set a unique key before publishing the service."
+        )
+        return
+    raise RuntimeError(
+        "Refusing to start with a default SECRET_KEY. "
+        "Set SECRET_KEY to at least 32 random characters "
+        "(python -c \"import secrets; print(secrets.token_hex(32))\"). "
+        "Local HTTP only: ALLOW_INSECURE_DEV=1 and FORCE_HTTPS=0."
+    )
+
+
+def _allowed_hosts(app) -> set[str]:
+    hosts = {"localhost", "localhost:5000", "localhost:8095", "127.0.0.1", "127.0.0.1:5000", "127.0.0.1:8095"}
+    public = (app.config.get("PUBLIC_BASE_URL") or "").strip()
+    if public:
+        netloc = urlsplit(public).netloc
+        if netloc:
+            hosts.add(netloc)
+    extra = os.environ.get("TRUSTED_HOSTS", "")
+    for item in extra.split(","):
+        item = item.strip()
+        if item:
+            hosts.add(item)
+    return hosts
+
+
+def _same_origin(target: str | None, fallback: str) -> str:
+    if not target:
+        return fallback
+    if target.startswith("//") or target.startswith("/\\"):
+        return fallback
+    parts = urlsplit(target)
+    if parts.scheme and parts.scheme not in ("http", "https"):
+        return fallback
+    if parts.netloc and parts.netloc != request.host:
+        return fallback
+    return target
+
+
 def create_app(config_class=Config):
     app = Flask(__name__, template_folder="../templates", static_folder="../static")
     app.config.from_object(config_class)
+    _reject_weak_secret(app)
+    app.config["SESSION_COOKIE_SECURE"] = _cookie_secure(app)
+    app.config["REMEMBER_COOKIE_HTTPONLY"] = True
+    app.config["REMEMBER_COOKIE_SAMESITE"] = "Lax"
+    app.config["REMEMBER_COOKIE_SECURE"] = app.config["SESSION_COOKIE_SECURE"]
+    if app.config.get("TRUST_PROXY"):
+        from werkzeug.middleware.proxy_fix import ProxyFix
 
-    if app.config.get("SESSION_COOKIE_SECURE") == "auto":
-        app.config["SESSION_COOKIE_SECURE"] = app.config.get("FORCE_HTTPS", False)
-    elif app.config.get("SESSION_COOKIE_SECURE") == "1":
-        app.config["SESSION_COOKIE_SECURE"] = True
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 
@@ -113,11 +176,13 @@ def create_app(config_class=Config):
 
     @app.before_request
     def force_https():
-        if app.config.get("FORCE_HTTPS") and not request.is_secure:
-            if request.headers.get("X-Forwarded-Proto", "http") != "https":
-                url = request.url.replace("http://", "https://", 1)
-                from flask import redirect
-                return redirect(url, code=301)
+        if not app.config.get("FORCE_HTTPS") or request.is_secure:
+            return None
+        if request.host not in _allowed_hosts(app):
+            return "Недопустимый заголовок Host", 400
+        if not request.url.startswith("http://"):
+            return None
+        return redirect("https://" + request.url[len("http://"):], code=301)
 
     @app.before_request
     def session_idle_timeout():
@@ -151,14 +216,28 @@ def create_app(config_class=Config):
 
     @app.after_request
     def security_headers(response):
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
-        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            "base-uri 'self'; "
+            "object-src 'none'; "
+            "frame-ancestors 'self'; "
+            "form-action 'self'; "
+            "img-src 'self' data: blob:; "
+            "media-src 'self' blob:; "
+            "font-src 'self'; "
+            "style-src 'self' 'unsafe-inline'; "
+            "script-src 'self' 'unsafe-inline'; "
+            "connect-src 'self'"
+        )
         if app.config.get("FORCE_HTTPS"):
-            response.headers.setdefault(
-                "Strict-Transport-Security",
-                "max-age=31536000; includeSubDomains",
-            )
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
 
     @app.context_processor
@@ -208,10 +287,8 @@ def create_app(config_class=Config):
         if wants_json:
             return jsonify({"error": "too_large", "message": msg}), 413
         flash(msg, "danger")
-        ref = request.referrer or ""
-        if "/admin/videos" in (request.path or "") or "/videos" in ref:
-            return redirect(ref or url_for("admin.videos"))
-        return redirect(ref or url_for("auth.login"))
+        fallback = url_for("auth.login")
+        return redirect(_same_origin(request.referrer, fallback))
 
     @app.errorhandler(404)
     def not_found(e):
@@ -235,7 +312,7 @@ def create_app(config_class=Config):
         if wants_json:
             return jsonify({"error": "csrf", "message": msg}), 400
         flash(msg, "warning")
-        return redirect(request.referrer or url_for("auth.login"))
+        return redirect(_same_origin(request.referrer, url_for("auth.login")))
 
     with app.app_context():
         # Патчи (IF NOT EXISTS) — до create_all, чтобы не гонять SERIAL-последовательности
@@ -345,13 +422,18 @@ def _setup_audit_triggers():
             END;
             $$ LANGUAGE plpgsql;
         """))
-        for table in ("audit_logs", "ticket_history"):
-            db.session.execute(text(f"""
-                DROP TRIGGER IF EXISTS trg_immutable_{table} ON {table};
-                CREATE TRIGGER trg_immutable_{table}
-                BEFORE UPDATE OR DELETE ON {table}
-                FOR EACH ROW EXECUTE FUNCTION prevent_audit_modification();
-            """))
+        db.session.execute(text("""
+            DROP TRIGGER IF EXISTS trg_immutable_audit_logs ON audit_logs;
+            CREATE TRIGGER trg_immutable_audit_logs
+            BEFORE UPDATE OR DELETE ON audit_logs
+            FOR EACH ROW EXECUTE FUNCTION prevent_audit_modification();
+        """))
+        db.session.execute(text("""
+            DROP TRIGGER IF EXISTS trg_immutable_ticket_history ON ticket_history;
+            CREATE TRIGGER trg_immutable_ticket_history
+            BEFORE UPDATE OR DELETE ON ticket_history
+            FOR EACH ROW EXECUTE FUNCTION prevent_audit_modification();
+        """))
         db.session.commit()
     except Exception:
         db.session.rollback()

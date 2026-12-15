@@ -58,6 +58,8 @@ class Config:
     MAINTENANCE_AT = os.environ.get("MAINTENANCE_AT", "")
 
     FORCE_HTTPS = os.environ.get("FORCE_HTTPS", "0") == "1"
+    TRUST_PROXY = os.environ.get("TRUST_PROXY", "0") == "1"
+    ALLOW_INSECURE_DEV = os.environ.get("ALLOW_INSECURE_DEV", "0") == "1"
     SESSION_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", "auto")
     UPLOAD_SESSION_TTL_MINUTES = int(os.environ.get("UPLOAD_SESSION_TTL_MINUTES", "5"))
     WTF_CSRF_ENABLED = True

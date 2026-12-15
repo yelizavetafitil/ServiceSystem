@@ -216,7 +216,15 @@ def task_update(tid):
         db.session.commit()
         return redirect(url_for("projects.task_detail", tid=tid))
     if action == "time_manual":
-        hrs = float(request.form.get("hours") or 0)
+        import math
+
+        try:
+            hrs = float(request.form.get("hours") or 0)
+        except (TypeError, ValueError):
+            hrs = 0.0
+        if not math.isfinite(hrs) or hrs < 0 or hrs > 24 * 31:
+            flash("Укажите корректное число часов.", "danger")
+            return redirect(url_for("projects.task_detail", tid=tid))
         add_manual_time(task, current_user.id, hrs, request.form.get("note"))
         db.session.commit()
         flash("Время учтено.", "success")
@@ -630,7 +638,18 @@ def calendar_settings():
             feed = ProjectCalendarFeed(user_id=current_user.id)
             db.session.add(feed)
         feed.provider = request.form.get("provider") or "caldav"
-        feed.feed_url = (request.form.get("feed_url") or "").strip() or None
+        raw_url = (request.form.get("feed_url") or "").strip()
+        if raw_url.lower().startswith("webcal://"):
+            raw_url = "https://" + raw_url[9:]
+        if raw_url:
+            from servicesystem.services.net_guard import assert_public_http_url
+
+            try:
+                assert_public_http_url(raw_url)
+            except ValueError as exc:
+                flash(str(exc), "danger")
+                return redirect(url_for("projects.calendar_settings"))
+        feed.feed_url = raw_url or None
         feed.caldav_username = (request.form.get("caldav_username") or "").strip() or None
         pwd = (request.form.get("caldav_password") or "").strip()
         if pwd:

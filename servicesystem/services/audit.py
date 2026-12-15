@@ -1,4 +1,5 @@
 import os
+import re
 import uuid
 
 from flask import request
@@ -40,5 +41,7 @@ def ensure_upload_dir(base_path: str, *subdirs) -> str:
 
 
 def unique_filename(original: str) -> str:
-    ext = os.path.splitext(original)[1].lower()
+    ext = os.path.splitext(os.path.basename((original or "").replace("\\", "/")))[1].lower()
+    if not re.fullmatch(r"\.[a-z0-9]{1,8}", ext or ""):
+        ext = ""
     return f"{uuid.uuid4().hex}{ext}"

@@ -4,6 +4,12 @@ import os
 from flask import current_app
 
 
+def safe_download_name(filename: str) -> str:
+    base = os.path.basename((filename or "file").replace("\\", "/"))
+    base = base.replace("\r", "").replace("\n", "").replace('"', "")
+    return (base or "file")[:180]
+
+
 def allowed_filename(filename: str) -> bool:
     if not filename:
         return False

@@ -468,11 +468,29 @@ def kb_icon_file(filename):
 @login_required
 @contract_access_required
 def stream_video(filename):
-    """Stream uploaded video without download (TZ 3.2.2)."""
+    """Stream an uploaded lesson. Path stays inside videos/ and must match a lesson row."""
+    import os
+    import re
+
+    from servicesystem.models import VideoTutorial
     from servicesystem.services.video_faststart import make_faststart, video_content_type
 
+    name = os.path.basename((filename or "").replace("\\", "/"))
+    if name != filename or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", name):
+        abort(404)
+    video = VideoTutorial.query.filter_by(video_file=name).first()
+    if not video:
+        abort(404)
+    if current_user.is_customer:
+        if not video.is_published or not current_user.contract_id:
+            abort(404)
+        allowed = _allowed_content_ids(current_user.contract_id, "video")
+        if video.id not in allowed:
+            abort(403)
+    elif not current_user.is_staff:
+        abort(403)
     storage = get_storage()
-    rel = f"videos/{filename}"
+    rel = f"videos/{name}"
     if not storage.exists(rel):
         abort(404)
     path = storage.read_path(rel)
@@ -481,8 +499,8 @@ def stream_video(filename):
     except Exception:
         from flask import current_app
 
-        current_app.logger.exception("video faststart failed: %s", filename)
-    mime = video_content_type(path, filename)
+        current_app.logger.exception("video faststart failed: %s", name)
+    mime = video_content_type(path, name)
     response = send_file(
         path,
         mimetype=mime,
@@ -493,6 +511,7 @@ def stream_video(filename):
     response.headers["Content-Disposition"] = "inline"
     response.headers["Accept-Ranges"] = "bytes"
     response.headers["Cache-Control"] = "private, max-age=3600"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 
@@ -580,7 +599,7 @@ def _sla_contract_for_stage_remark(stage):
 
 def _create_stage_remark_ticket(stage, subject: str, description: str, priority: int = 1):
     """Тикет-замечание по этапу. Категории объекта/инцидента скрыты в UI — подставляются автоматически."""
-    from servicesystem.models import IncidentCategory, ObjectCategory, Ticket, TicketAttachment
+    from servicesystem.models import IncidentCategory, ObjectCategory, Ticket
     from servicesystem.routes.tickets import _next_ticket_number
     from servicesystem.services.notify import notify_ticket_created
     from servicesystem.services.routing import resolve_auditor, resolve_default_executor
@@ -635,12 +654,14 @@ def _create_stage_remark_ticket(stage, subject: str, description: str, priority:
     on_ticket_created_hook(ticket)
     attachment_ids = (request.form.get("attachment_ids") or "").strip()
     if attachment_ids:
+        from servicesystem.routes.uploads import claim_pending_attachment
+
         for aid in attachment_ids.split(","):
             aid = aid.strip()
             if not aid:
                 continue
-            att = db.session.get(TicketAttachment, int(aid))
-            if att and att.ticket_id is None:
+            att = claim_pending_attachment(aid, current_user.id)
+            if att:
                 att.ticket_id = ticket.id
     log_ticket_history(
         ticket.id,
@@ -855,9 +876,9 @@ def curator_stage_remark(sid):
                     )
                 return _redirect_curator_projects_top()
             db.session.rollback()
-        except ValueError as e:
+        except ValueError:
             db.session.rollback()
-            flash(f"Не удалось сохранить замечание ({e}).", "danger")
+            flash("Не удалось сохранить замечание.", "danger")
             return render_template(
                 "cabinet/stage_remark_ticket.html",
                 stage=stage,

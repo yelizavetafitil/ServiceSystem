@@ -106,7 +106,7 @@
 
             {% for col in gantt_columns %}
 
-            <div class="projects-gantt-col-head{% if col.is_today %} is-today{% endif %}{% if col.is_stage_deadline %} is-stage-deadline{% endif %}{% if col.is_non_working %} is-non-working{% endif %}{% if col.is_weekend %} is-weekend{% endif %}{% if col.is_holiday %} is-holiday{% endif %}" title="{% if col.stage_deadline_titles %}{{ col.stage_deadline_titles|join(' · ') }}{% else %}{{ col.date.strftime('%d.%m.%Y') }}{% endif %}{% if col.is_holiday %} · праздник{% elif col.is_weekend %} · выходной{% endif %}">{{ col.label|replace('\n', '<br>')|safe }}</div>
+            <div class="projects-gantt-col-head{% if col.is_today %} is-today{% endif %}{% if col.is_stage_deadline %} is-stage-deadline{% endif %}{% if col.is_non_working %} is-non-working{% endif %}{% if col.is_weekend %} is-weekend{% endif %}{% if col.is_holiday %} is-holiday{% endif %}" title="{% if col.stage_deadline_titles %}{{ col.stage_deadline_titles|join(' · ') }}{% else %}{{ col.date.strftime('%d.%m.%Y') }}{% endif %}{% if col.is_holiday %} · праздник{% elif col.is_weekend %} · выходной{% endif %}">{% for line in col.label.split('\n') %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>
 
             {% endfor %}
 
