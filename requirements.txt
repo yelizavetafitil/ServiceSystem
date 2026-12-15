@@ -1,5 +1,5 @@
 # Pinned versions for reproducible Docker builds (SQLAlchemy 2.1+ requires psycopg3).
-# Updated after OSV-Scanner (2026-12-15): Flask/Werkzeug/bleach/markdown/python-dotenv.
+# Updated after OSV-Scanner (2026-12-15): Flask/Werkzeug/bleach/markdown/python-dotenv/urllib3.
 Flask==3.1.3
 Flask-Login==0.6.3
 Flask-SQLAlchemy==3.1.1
@@ -13,3 +13,4 @@ python-dotenv==1.2.2
 markdown==3.8.1
 bleach==6.4.0
 email-validator==2.2.0
+urllib3>=2.8.0
