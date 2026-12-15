@@ -129,6 +129,10 @@ def register():
             flash("Укажите мобильный телефон.", "danger")
             return redirect(url_for("auth.register"))
 
+        password = request.form.get("password", "")
+        if len(password) < 8:
+            flash("Пароль должен быть не короче 8 символов.", "danger")
+            return redirect(url_for("auth.register"))
         user = User(
             email=email,
             full_name=request.form.get("full_name", "").strip(),
@@ -141,7 +145,7 @@ def register():
             organization_id=contract.organization_id,
             pd_consent_at=utcnow(),
         )
-        user.set_password(request.form.get("password", ""))
+        user.set_password(password)
         db.session.add(user)
         db.session.flush()
         from servicesystem.services.directory_sync import create_contact_from_user

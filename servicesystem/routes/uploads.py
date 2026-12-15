@@ -84,13 +84,20 @@ def upload_chunk(session_id):
     if err:
         return err
     chunk = request.get_data()
-    offset = int(request.headers.get("X-Offset", sess.received_bytes))
+    try:
+        offset = int(request.headers.get("X-Offset", sess.received_bytes))
+    except (TypeError, ValueError):
+        return jsonify({"error": "invalid offset"}), 400
+    if offset < 0 or offset > sess.total_size:
+        return jsonify({"error": "invalid offset"}), 400
+    if offset + len(chunk) > sess.total_size + current_app.config.get("CHUNK_SIZE", 0):
+        return jsonify({"error": "chunk exceeds declared size"}), 400
     subdir = "tickets" if sess.context == "ticket" else "responses"
     rel = f"{subdir}/{sess.stored_name}"
 
     storage = get_storage()
     storage.write(rel, chunk, offset=offset)
-    sess.received_bytes = offset + len(chunk)
+    sess.received_bytes = max(sess.received_bytes, offset + len(chunk))
     if sess.received_bytes >= sess.total_size:
         sess.completed = True
     db.session.commit()
