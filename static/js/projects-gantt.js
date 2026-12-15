@@ -64,6 +64,35 @@
     return Promise.resolve(window.confirm(message));
   }
 
+  async function postGanttJson(url, body) {
+    var res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": csrf },
+      body: JSON.stringify(body),
+    });
+    var data = {};
+    try { data = await res.json(); } catch (errJson) {}
+    return { res: res, data: data };
+  }
+
+  async function postGanttDates(url, body) {
+    var first = await postGanttJson(url, body);
+    if (first.res.ok || !first.data || first.data.error !== "non_working" || !first.data.suggest_start) {
+      return first;
+    }
+    var okSnap = await ganttConfirm(
+      first.data.message || "Передвинуть на ближайший рабочий день?",
+      "Нерабочий день"
+    );
+    if (!okSnap) return { res: { ok: false }, data: first.data, cancelled: true };
+    var next = Object.assign({}, body, {
+      snap_workdays: true,
+      start_date: first.data.suggest_start,
+      due_date: first.data.suggest_due || first.data.suggest_start,
+    });
+    return postGanttJson(url, next);
+  }
+
   function ruDate(iso) {
     var p = String(iso || "").split("-");
     if (p.length < 3 || !p[0]) return iso || "—";
@@ -548,24 +577,17 @@
     }
 
     try {
-      var res = await fetch("/projects/gantt/tasks/" + state.taskId + "/dates", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-CSRFToken": csrf },
-        body: JSON.stringify({ start_date: dates.start, due_date: dates.due }),
+      var moved = await postGanttDates("/projects/gantt/tasks/" + state.taskId + "/dates", {
+        start_date: dates.start,
+        due_date: dates.due,
       });
-      var data = {};
-      try { data = await res.json(); } catch (errJson) {}
-      if (res.ok) {
+      if (moved.res.ok) {
         reloadGantt();
         return;
       }
       restoreDrag();
-      var msg = (data && data.message) || "Не удалось перенести задачу.";
-      if (data && data.error === "non_working") {
-        ganttAlert(msg, "Нерабочий день");
-      } else {
-        ganttAlert(msg);
-      }
+      if (moved.cancelled) return;
+      ganttAlert((moved.data && moved.data.message) || "Не удалось перенести задачу.");
     } catch (err) {
       restoreDrag();
       ganttAlert("Ошибка сети при переносе срока.");
@@ -1029,8 +1051,11 @@
   if (panelSave) {
     panelSave.addEventListener("click", async function () {
       if (!panelTaskId) return;
+      var taskId = panelTaskId;
       var nextStart = panelStart ? panelStart.value : "";
       var nextDue = panelDue ? panelDue.value : "";
+      var stageId = panelStage ? panelStage.value : "";
+      var statusId = panelStatus ? panelStatus.value : "";
       if (nextStart !== panelOrigStart || nextDue !== panelOrigDue) {
         var title = panelTitle ? panelTitle.textContent : "задачу";
         var okMove = await ganttConfirm(
@@ -1039,31 +1064,22 @@
         if (!okMove) return;
       }
       try {
-        var res = await fetch("/projects/gantt/tasks/" + panelTaskId + "/panel", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-CSRFToken": csrf },
-          body: JSON.stringify({
-            start_date: nextStart,
-            due_date: nextDue,
-            stage_id: panelStage ? panelStage.value : "",
-            kanban_status: panelStatus ? panelStatus.value : "",
-          }),
+        var saved = await postGanttDates("/projects/gantt/tasks/" + taskId + "/panel", {
+          start_date: nextStart,
+          due_date: nextDue,
+          stage_id: stageId,
+          kanban_status: statusId,
         });
-        var data = {};
-        try { data = await res.json(); } catch (e) {}
-        if (res.ok) {
+        if (saved.res.ok) {
           reloadGantt();
           return;
         }
-        if (res.status === 409) {
+        if (saved.cancelled) return;
+        if (saved.res.status === 409) {
           ganttAlert("Нельзя сменить статус: есть блокирующие связи.");
           return;
         }
-        if (data && data.error === "non_working") {
-          ganttAlert(data.message || "Нельзя поставить задачу на нерабочий день.", "Нерабочий день");
-          return;
-        }
-        ganttAlert((data && data.message) || "Не удалось сохранить.");
+        ganttAlert((saved.data && saved.data.message) || "Не удалось сохранить.");
       } catch (err) {
         ganttAlert("Ошибка сети.");
       }
@@ -1181,7 +1197,7 @@
   document.addEventListener("click", function (e) {
     if (!panel || panel.hidden) return;
     if (panel.contains(e.target)) return;
-    if (e.target.closest && e.target.closest(".projects-gantt-bar")) return;
+    if (e.target.closest && e.target.closest("#ss-confirm-modal, #ss-alert-modal, .projects-gantt-bar")) return;
     closePanel();
   });
 
@@ -1612,7 +1628,56 @@
     });
   });
 
+  function closeGanttDeps() {
+    var modal = document.getElementById("gantt-deps-modal");
+    if (modal) modal.classList.remove("open");
+  }
+
+  function openGanttDeps(btn) {
+    var modal = document.getElementById("gantt-deps-modal");
+    var list = document.getElementById("gantt-deps-list");
+    if (!modal || !list) return;
+    var items = [];
+    try { items = JSON.parse(btn.getAttribute("data-deps") || "[]"); } catch (err) { items = []; }
+    list.replaceChildren();
+    items.forEach(function (w) {
+      var li = document.createElement("li");
+      var item = document.createElement("button");
+      item.type = "button";
+      item.className = "projects-gantt-deps-item";
+      var name = (w.wbs || w.no || "") + (w.title ? " · " + w.title : "");
+      item.textContent = "Ожидает " + (name || "задачу");
+      item.addEventListener("click", function (ev) {
+        ev.preventDefault();
+        closeGanttDeps();
+        if (w.id) centerTaskInView(String(w.id), true);
+      });
+      li.appendChild(item);
+      list.appendChild(li);
+    });
+    modal.classList.add("open");
+  }
+
+  var depsModal = document.getElementById("gantt-deps-modal");
+  if (depsModal) {
+    depsModal.addEventListener("click", function (e) {
+      if (e.target === depsModal) closeGanttDeps();
+    });
+    var depsClose = document.getElementById("gantt-deps-close");
+    if (depsClose) depsClose.addEventListener("click", closeGanttDeps);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && depsModal.classList.contains("open")) closeGanttDeps();
+    });
+  }
+
   chart.addEventListener("click", function (e) {
+    var depsBtn = e.target.closest && e.target.closest("[data-gantt-deps]");
+    if (depsBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      openGanttDeps(depsBtn);
+      return;
+    }
     var a = e.target.closest && e.target.closest('a[href^="#gantt-row-"]');
     if (!a) return;
     var id = (a.getAttribute("href") || "").replace(/^#/, "");

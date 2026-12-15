@@ -36,6 +36,8 @@ class Project(db.Model):
     is_template = db.Column(db.Boolean, default=False)
     template_source_id = db.Column(db.Integer, db.ForeignKey("projects.id"))
     is_active = db.Column(db.Boolean, default=True)
+    is_archived = db.Column(db.Boolean, nullable=False, default=False, server_default="false")
+    archived_at = db.Column(db.DateTime(timezone=True))
     created_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
     updated_at = db.Column(db.DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 

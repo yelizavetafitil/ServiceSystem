@@ -1337,6 +1337,7 @@ tr.is-access-disabled td { background: #fffbfb; }
 .kb-catalog--list .kb-card h3 {
   margin: 0;
   flex: 1 1 200px;
+  min-height: 0;
   -webkit-line-clamp: 1;
 }
 .kb-catalog--list .kb-tags { margin-top: 0; }
@@ -1353,7 +1354,7 @@ tr.is-access-disabled td { background: #fffbfb; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 14px;
-  align-items: center;
+  align-items: start;
   min-height: 0;
   padding: 14px 16px 14px 14px;
   background: var(--surface);
@@ -1386,9 +1387,10 @@ tr.is-access-disabled td { background: #fffbfb; }
   color: var(--primary-dark);
   line-height: 1.35;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 5;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  min-height: calc(1.35em * 5);
 }
 .kb-card--tone-1 h3 { color: #1d4f91; }
 .kb-card--tone-2 h3 { color: #0f6e6a; }

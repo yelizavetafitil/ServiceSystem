@@ -7,9 +7,9 @@
 
 {% block head %}
 
-<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=173">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=183">
 
-<script defer src="{{ url_for('static', filename='js/projects-gantt.js') }}?v=77"></script>
+<script defer src="{{ url_for('static', filename='js/projects-gantt.js') }}?v=80"></script>
 
 {% endblock %}
 
@@ -49,6 +49,8 @@
         <span class="projects-gantt-legend-item"><i class="swatch is-sla"></i>SLA</span>
         <span class="projects-gantt-legend-item"><i class="swatch is-fs"></i>FS</span>
         <span class="projects-gantt-legend-item"><i class="swatch is-milestone"></i>этап</span>
+        <span class="projects-gantt-legend-item"><i class="swatch is-weekend"></i>выходной</span>
+        <span class="projects-gantt-legend-item"><i class="swatch is-holiday"></i>праздник</span>
       </span>
       <strong>{{ gantt_scale_label }}</strong> · {{ gantt_period_label|default(gantt_span_label) }}
     </span>
@@ -104,7 +106,7 @@
 
             {% for col in gantt_columns %}
 
-            <div class="projects-gantt-col-head{% if col.is_today %} is-today{% endif %}{% if col.is_stage_deadline %} is-stage-deadline{% endif %}" title="{% if col.stage_deadline_titles %}{{ col.stage_deadline_titles|join(' · ') }}{% else %}{{ col.date.strftime('%d.%m.%Y') }}{% endif %}">{{ col.label|replace('\n', '<br>')|safe }}</div>
+            <div class="projects-gantt-col-head{% if col.is_today %} is-today{% endif %}{% if col.is_stage_deadline %} is-stage-deadline{% endif %}{% if col.is_non_working %} is-non-working{% endif %}{% if col.is_weekend %} is-weekend{% endif %}{% if col.is_holiday %} is-holiday{% endif %}" title="{% if col.stage_deadline_titles %}{{ col.stage_deadline_titles|join(' · ') }}{% else %}{{ col.date.strftime('%d.%m.%Y') }}{% endif %}{% if col.is_holiday %} · праздник{% elif col.is_weekend %} · выходной{% endif %}">{{ col.label|replace('\n', '<br>')|safe }}</div>
 
             {% endfor %}
 
@@ -113,7 +115,7 @@
           {% if gantt_milestone_groups %}
           <div class="projects-gantt-milestone-lane" aria-label="Дедлайны отчётных этапов" style="min-height: {{ gantt_milestone_lane_min_h }}px;">
             <div class="projects-gantt-milestone-grid" style="grid-template-columns: {{ gantt_grid }}; min-height: {{ gantt_milestone_lane_min_h }}px;">
-              {% for col in gantt_columns %}<div class="projects-gantt-milestone-cell{% if col.is_stage_deadline %} is-stage-deadline{% endif %}"></div>{% endfor %}
+              {% for col in gantt_columns %}<div class="projects-gantt-milestone-cell{% if col.is_stage_deadline %} is-stage-deadline{% endif %}{% if col.is_non_working %} is-non-working{% endif %}{% if col.is_holiday %} is-holiday{% endif %}"></div>{% endfor %}
             </div>
             {% for g in gantt_milestone_groups %}
             {% set tip = g.milestones|map(attribute='title')|join(' · ') %}
@@ -206,7 +208,12 @@
                   {% else %}
                   {{ project_task_link(t, class='projects-gantt-label', title=t.title, arm_view='gantt') }}
                   {% endif %}
-                  {% if grow.in_range or gantt_can_edit %}
+                  {% if grow.waits_for %}
+                  <button type="button" class="projects-gantt-deps-btn" data-gantt-deps data-deps="{{ grow.waits_for|tojson|forceescape }}" title="Связи: ожидает {{ grow.waits_for|length }}" aria-label="Связи, ожидает {{ grow.waits_for|length }}">
+                    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l2.5-2.5a5 5 0 0 0-7-7L11 6"/><path d="M14 11a5 5 0 0 0-7.5-.5L4 13a5 5 0 0 0 7 7l1.5-1.5"/></svg>
+                    <span class="projects-gantt-deps-count">{{ grow.waits_for|length }}</span>
+                  </button>
+                  {% endif %}
                   <span class="projects-gantt-side-actions">
                     {% if grow.in_range %}
                     <button type="button" class="projects-gantt-icon-btn" data-gantt-focus="{{ t.id }}" title="Показать на шкале" aria-label="Показать на шкале">◎</button>
@@ -216,7 +223,6 @@
                     <a class="projects-gantt-icon-btn" href="{{ url_for('projects.task_new', parent=t.id, arm_view='gantt') }}" title="Добавить подзадачу" aria-label="Добавить подзадачу">＋</a>
                     {% endif %}
                   </span>
-                  {% endif %}
                 </div>
 
                 <div class="projects-gantt-side-meta">
@@ -231,20 +237,6 @@
 
             </div>
 
-            {% if grow.waits_for %}
-
-            <p class="projects-gantt-dep-hint">
-
-              {% for w in grow.waits_for %}
-
-              <span>Ожидает <a href="#gantt-row-{{ w.no }}" title="{{ w.title }}">{{ w.wbs or w.no }}{% if w.title %} · {{ w.title[:28] }}{% if w.title|length > 28 %}…{% endif %}{% endif %}</a></span>{% if not loop.last %}; {% endif %}
-
-              {% endfor %}
-
-            </p>
-
-            {% endif %}
-
             {% if not grow.in_range %}<span class="projects-gantt-outside-badge">вне периода шкалы</span>{% endif %}
 
           </div>
@@ -255,7 +247,7 @@
 
               {% for col in gantt_columns %}
 
-              <div class="projects-gantt-cell{% if col.is_today %} is-today{% endif %}{% if col.is_stage_deadline %} is-stage-deadline{% endif %}"{% if col.stage_deadline_titles %} title="{{ col.stage_deadline_titles|join(' · ') }}"{% endif %}></div>
+              <div class="projects-gantt-cell{% if col.is_today %} is-today{% endif %}{% if col.is_stage_deadline %} is-stage-deadline{% endif %}{% if col.is_non_working %} is-non-working{% endif %}{% if col.is_holiday %} is-holiday{% endif %}"{% if col.stage_deadline_titles %} title="{{ col.stage_deadline_titles|join(' · ') }}"{% endif %}></div>
 
               {% endfor %}
 
@@ -365,7 +357,7 @@
           <div class="projects-gantt-timeline">
             <div class="projects-gantt-cols-track" data-gantt-track style="grid-template-columns: {{ gantt_grid }};">
               {% for col in gantt_columns %}
-              <div class="projects-gantt-cell{% if col.is_today %} is-today{% endif %}"></div>
+              <div class="projects-gantt-cell{% if col.is_today %} is-today{% endif %}{% if col.is_non_working %} is-non-working{% endif %}{% if col.is_holiday %} is-holiday{% endif %}"></div>
               {% endfor %}
               <div class="projects-gantt-empty-track muted">Нет сроков</div>
             </div>
@@ -436,6 +428,16 @@
       </div>
     </div>
   </aside>
+
+  <div class="modal" id="gantt-deps-modal" aria-modal="true" role="dialog" aria-labelledby="gantt-deps-title">
+    <div class="modal-content">
+      <h3 id="gantt-deps-title">Связи</h3>
+      <ul class="projects-gantt-deps-list" id="gantt-deps-list"></ul>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" id="gantt-deps-close">Закрыть</button>
+      </div>
+    </div>
+  </div>
 
 </div>
 

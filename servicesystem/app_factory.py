@@ -303,6 +303,8 @@ def _apply_schema_patches():
         "CREATE INDEX IF NOT EXISTS ix_tutorial_lessons_parent_id ON tutorial_lessons (parent_id)",
         "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ",
+        "ALTER TABLE projects ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE projects ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ",
         """
         CREATE TABLE IF NOT EXISTS user_notifications (
           id SERIAL PRIMARY KEY,

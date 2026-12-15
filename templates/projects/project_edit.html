@@ -129,7 +129,7 @@
         <ul class="projects-cms-list">
           {% for m in members %}
           <li class="projects-team-row">
-            <span>{{ m.user.full_name }}{% if m.user.is_auditor %} <span class="muted">· ГИП</span>{% elif m.user.position %} <span class="muted">· {{ m.user.position }}</span>{% endif %}</span>
+            <span>{{ m.user.full_name }}{% if m.user.is_auditor %} <span class="muted">· ГИП</span>{% elif m.user.is_admin %} <span class="muted">· администратор</span>{% elif m.user.position %} <span class="muted">· {{ m.user.position }}</span>{% endif %}</span>
             <form method="post" class="inline-form"
                   data-confirm="Убрать {{ m.user.full_name }} из команды проекта?"
                   data-confirm-title="Участник команды"
@@ -155,7 +155,7 @@
               <select name="member_user_id" class="form-control" required>
                 <option value="">— выберите —</option>
                 {% for u in team_candidates %}
-                <option value="{{ u.id }}">{{ u.full_name }}{% if u.is_auditor %} — ГИП{% elif u.position %} — {{ u.position }}{% endif %}</option>
+                <option value="{{ u.id }}">{{ u.full_name }}{% if u.is_auditor %} — ГИП{% elif u.is_admin %} — администратор{% elif u.position %} — {{ u.position }}{% endif %}</option>
                 {% endfor %}
               </select>
             </div>
@@ -166,7 +166,7 @@
           </div>
         </form>
         {% else %}
-        <p class="muted">Все активные исполнители и ГИП уже в команде.</p>
+        <p class="muted">Все активные исполнители, ГИП и администраторы уже в команде.</p>
         {% endif %}
       </div>
 

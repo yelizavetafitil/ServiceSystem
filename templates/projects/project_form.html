@@ -156,7 +156,7 @@
 
       <div class="form-group"><label>Рабочая группа</label>
 
-        {% for u in executors %}<label class="checkbox-inline"><input type="checkbox" name="member_ids" value="{{ u.id }}"> {{ u.full_name }}</label>{% endfor %}
+        {% for u in executors %}<label class="checkbox-inline"><input type="checkbox" name="member_ids" value="{{ u.id }}"> {{ u.full_name }}{% if u.is_admin %} — администратор{% endif %}</label>{% endfor %}
 
       </div>
 

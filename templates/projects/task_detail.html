@@ -9,7 +9,10 @@
 {% block head %}
 {% set can_plan_user = can_plan_task if can_plan_task is defined else (current_user.is_admin or current_user.is_auditor) %}
 {% set task_editing = can_plan_user and request.args.get('edit') == '1' %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=176">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=182">
+{% if task_editing %}
+<script src="{{ url_for('static', filename='js/task-desc-editor.js') }}?v=2" defer></script>
+{% endif %}
 <script src="{{ url_for('static', filename='js/task-date-duration.js') }}?v=1"></script>
 {% if task_editing %}
 <script src="{{ url_for('static', filename='js/task-project-tree-nav.js') }}?v=13"></script>
@@ -77,9 +80,20 @@
       <div class="projects-task-desc">
         <label for="task-edit-description" class="projects-task-desc-label">Описание</label>
         {% if can_plan %}
-        <textarea name="description" id="task-edit-description" class="form-control projects-task-desc-input" rows="2" placeholder="Постановка задачи…">{{ task.description or '' }}</textarea>
+        <div class="task-wysiwyg" data-task-wysiwyg>
+          <div class="task-wysiwyg-bar" role="toolbar" aria-label="Оформление описания">
+            <button type="button" data-cmd="bold" title="Жирный"><b>Ж</b></button>
+            <button type="button" data-cmd="italic" title="Курсив"><i>К</i></button>
+            <button type="button" data-cmd="underline" title="Подчёркнутый"><u>Ч</u></button>
+            <button type="button" data-cmd="insertUnorderedList" title="Список">• Список</button>
+            <button type="button" data-cmd="insertOrderedList" title="Нумерация">1. Список</button>
+            <button type="button" data-cmd="removeFormat" title="Убрать оформление">Очистить</button>
+          </div>
+          <div class="task-wysiwyg-area" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Описание" data-placeholder="Постановка задачи…">{% if task.description %}{{ task.description|markdown|safe }}{% endif %}</div>
+          <textarea name="description" id="task-edit-description" class="task-wysiwyg-source">{{ task.description or '' }}</textarea>
+        </div>
         {% else %}
-        <div class="hint projects-task-desc-input" id="task-edit-description">{% if task.description %}{{ task.description|markdown|safe }}{% else %}<span class="muted">Нет описания</span>{% endif %}</div>
+        <div class="projects-task-desc-view" id="task-edit-description">{% if task.description %}{{ task.description|markdown|safe }}{% else %}<span class="muted">Нет описания</span>{% endif %}</div>
         {% endif %}
       </div>
 
@@ -317,7 +331,7 @@
 
     <h1 class="projects-task-title-input">{{ task.title }}</h1>
     <p class="muted">{{ kanban_labels.get(task.kanban_status) }}</p>
-    {% if task.description %}<div class="hint projects-task-desc-input">{{ task.description|markdown|safe }}</div>{% endif %}
+    {% if task.description %}<div class="projects-task-desc-view">{{ task.description|markdown|safe }}</div>{% endif %}
 
     {% endif %}
     {% if subtasks %}
@@ -954,29 +968,24 @@
 {% if (offer_sibling and sibling_new_url and task.parent_id) or (offer_child and child_new_url) %}
 <script>
 (function () {
-  function clearParam(name) {
-    if (!(window.history && window.history.replaceState)) return;
-    try {
-      var u = new URL(window.location.href);
-      u.searchParams.delete(name);
-      window.history.replaceState({}, "", u.pathname + u.search + u.hash);
-    } catch (e) {}
-  }
-  function ask(msg, title, url, paramName) {
+  function ask(msg, title, url, backUrl) {
     function go() { window.location.href = url; }
+    function back() {
+      if (backUrl) window.location.href = backUrl;
+    }
     if (typeof window.ssConfirm === "function") {
       window.ssConfirm(msg, {
         title: title || "Подзадача",
         confirmLabel: "Добавить",
-        cancelLabel: "Нет, остаться",
+        cancelLabel: "В дерево",
       }).then(function (ok) {
         if (ok) go();
-        else clearParam(paramName);
+        else back();
       });
     } else if (window.confirm(msg)) {
       go();
     } else {
-      clearParam(paramName);
+      back();
     }
   }
   {% if offer_sibling and sibling_new_url and task.parent_id %}
@@ -984,14 +993,14 @@
     "Подзадача к «" + {{ sibling_parent_title|tojson }} + "» создана. Добавить новую подзадачу?",
     "Ещё подзадача?",
     {{ sibling_new_url|tojson }},
-    "offer_sibling"
+    {{ same_level_new_url|tojson }}
   );
   {% elif offer_child and child_new_url %}
   ask(
     "Задача «" + {{ task.title|tojson }} + "» создана. Добавить подзадачу?",
     "Подзадача?",
     {{ child_new_url|tojson }},
-    "offer_child"
+    {{ same_level_new_url|tojson }}
   );
   {% endif %}
 })();

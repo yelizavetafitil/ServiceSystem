@@ -271,8 +271,12 @@ def user_can_view_week_calendar(user: User) -> bool:
 
 
 def user_can_reschedule_gantt(user: User, task: ProjectTask | None = None) -> bool:
-    """Сроки на Ганте двигают только admin/auditor."""
-    return user_can_view_gantt(user)
+    """Сроки на Ганте двигают только admin и аудитор своего проекта."""
+    if not user_can_view_gantt(user):
+        return False
+    if user.is_admin or task is None:
+        return True
+    return user_on_project(user, task.project)
 
 
 def update_customer_curator_window(project: Project) -> None:
@@ -336,7 +340,9 @@ def ensure_customer_curator_contract_access(user: User) -> bool:
     from servicesystem.project_management.models import Project
 
     projects = (
-        Project.query.filter_by(customer_curator_id=user.id, is_active=True, is_template=False)
+        Project.query.filter_by(
+            customer_curator_id=user.id, is_active=True, is_template=False, is_archived=False
+        )
         .order_by(Project.id)
         .all()
     )
@@ -1017,6 +1023,32 @@ def clamp_task_dates_to_project(task: ProjectTask) -> bool:
     return True
 
 
+def workday_snap_offer(task: ProjectTask) -> dict | None:
+    """Если начало или дедлайн на выходном/празднике — сдвинуть на ближайший рабочий.
+
+    Даты задачи уже обновлены. None, если сдвигать нечего.
+    """
+    before_start, before_due = task.start_date, task.due_date
+    if not non_working_dates_message(before_start, before_due, task.project):
+        return None
+    _snap_task_dates_to_workdays(task)
+    after_start, after_due = task.start_date, task.due_date
+    if (after_start, after_due) == (before_start, before_due):
+        return None
+
+    def _fmt(d: date | None) -> str:
+        return d.strftime("%d.%m.%Y") if d else "—"
+
+    return {
+        "suggest_start": after_start.isoformat() if after_start else None,
+        "suggest_due": after_due.isoformat() if after_due else None,
+        "message": (
+            f"Срок попадает на нерабочий день ({_fmt(before_start)} — {_fmt(before_due)}). "
+            f"Передвинуть на ближайший рабочий: {_fmt(after_start)} — {_fmt(after_due)}?"
+        ),
+    }
+
+
 def non_working_dates_message(
     start: date | None,
     due: date | None,
@@ -1547,7 +1579,7 @@ def executors_for_project(project_id: int | None) -> list[User]:
     return (
         User.query.filter(
             User.id.in_(member_ids),
-            User.role.in_(("executor", "auditor")),
+            User.role.in_(("executor", "auditor", "admin")),
             User.is_active.is_(True),
         )
         .order_by(User.full_name)
@@ -1561,6 +1593,34 @@ def is_project_member(project_id: int | None, user_id: int | None) -> bool:
     return (
         ProjectMember.query.filter_by(project_id=project_id, user_id=user_id).first() is not None
     )
+
+
+def auditor_project_ids_query(user: User):
+    """Проекты аудитора: он ГИП или в команде. Чужие не входят."""
+    member_ids = db.session.query(ProjectMember.project_id).filter_by(user_id=user.id)
+    return db.session.query(Project.id).filter(
+        or_(Project.curator_auditor_id == user.id, Project.id.in_(member_ids))
+    )
+
+
+def limit_projects_query(query, user: User):
+    """Админ видит все. Аудитор — только свои."""
+    if not user or user.is_admin or not user.is_auditor:
+        return query
+    return query.filter(Project.id.in_(auditor_project_ids_query(user)))
+
+
+def user_on_project(user: User, project: Project | None) -> bool:
+    """Аудитор состоит в проекте, если назначен ГИПом или участником команды."""
+    if not user or not project:
+        return False
+    if user.is_admin:
+        return True
+    if not user.is_auditor:
+        return False
+    if project.curator_auditor_id == user.id:
+        return True
+    return is_project_member(project.id, user.id)
 
 
 def user_can_view_custom_field(user: User, field) -> bool:
@@ -1626,8 +1686,10 @@ def tasks_for_user_query(user: User, *, project_id: int | None = None, include_c
         q = q.filter(ProjectTask.kanban_status != "done")
     if project_id:
         q = q.filter(ProjectTask.project_id == project_id)
-    if user.is_auditor or user.is_admin:
+    if user.is_admin:
         return q
+    if user.is_auditor:
+        return q.filter(ProjectTask.project_id.in_(auditor_project_ids_query(user)))
     if user.is_executor:
         collab = db.session.query(ProjectTaskCollaborator.task_id).filter_by(user_id=user.id)
         return q.filter(
@@ -2161,8 +2223,12 @@ def user_can_manage_project(user: User, project: Project) -> bool:
 
 
 def user_can_delete_project(user: User, project: Project | None = None) -> bool:
-    """Удаление проекта — любой аудитор и админ."""
-    return bool(user and (user.is_admin or user.is_auditor))
+    """Удаление — админ любого проекта, аудитор только своего. Шаблоны — любой аудитор."""
+    if not user or not (user.is_admin or user.is_auditor):
+        return False
+    if user.is_admin or project is None or project.is_template:
+        return True
+    return user_on_project(user, project)
 
 
 def count_task_links(task: ProjectTask) -> int:
@@ -2351,8 +2417,10 @@ def delete_project_task(task: ProjectTask) -> None:
 
 
 def user_can_edit_task(user: User, task: ProjectTask) -> bool:
-    if user.is_admin or user.is_auditor:
+    if user.is_admin:
         return True
+    if user.is_auditor:
+        return user_on_project(user, task.project)
     if task.assignee_id == user.id:
         return True
     if task.created_by_id == user.id:
@@ -2364,8 +2432,17 @@ def user_can_edit_task_plan(user: User, task: ProjectTask | None = None) -> bool
     """Планирование задачи (сроки, этап, исполнитель, иерархия, описание, соисполнители) — ГИП/админ.
 
     Исполнитель: отчёт, чек-лист, файлы, комментарии, время; статусы по workflow.
+    Аудитор планирует только задачи своих проектов.
     """
-    return bool(user and (user.is_admin or user.is_auditor))
+    if not user:
+        return False
+    if user.is_admin:
+        return True
+    if not user.is_auditor:
+        return False
+    if task is None:
+        return True
+    return user_on_project(user, task.project)
 
 
 def user_can_manage_task_links(user: User, task: ProjectTask | None = None) -> bool:
@@ -2390,8 +2467,12 @@ def user_can_link_project_tasks(
 
 
 def user_can_delete_task(user: User, task: ProjectTask | None = None) -> bool:
-    """Удаление из БД — только ГИП/админ. Исполнитель — статус Отклонено/Архив."""
-    return bool(user and (user.is_admin or user.is_auditor))
+    """Удаление из БД — админ и ГИП своего проекта. Исполнитель — статус Отклонено/Архив."""
+    if not user or not (user.is_admin or user.is_auditor):
+        return False
+    if user.is_admin or task is None:
+        return True
+    return user_on_project(user, task.project)
 
 
 def user_can_manage_collaborators(user: User, task: ProjectTask) -> bool:
@@ -2408,9 +2489,11 @@ def user_can_view_task(user: User, task: ProjectTask) -> bool:
     """Просмотр карточки задачи (ссылки без доступа — неактивны в UI)."""
     if not user or not task:
         return False
-    if user_can_edit_task(user, task):
+    if user.is_admin:
         return True
-    if user.is_admin or user.is_auditor:
+    if user.is_auditor:
+        return user_on_project(user, task.project)
+    if user_can_edit_task(user, task):
         return True
     if user.role == "customer_curator" and task.project and task.project.customer_curator_id == user.id:
         return True

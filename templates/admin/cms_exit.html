@@ -1,5 +1,8 @@
-{# Выход из CMS обратно в раздел базы знаний #}
-{% if cms_exit_section == 'news' %}
+{# Выход из CMS обратно туда, откуда открыли редактор #}
+{% if cms_exit_href is defined and cms_exit_href %}
+  {% set cms_exit_url = cms_exit_href %}
+  {% set cms_exit_title = cms_exit_label if cms_exit_label is defined and cms_exit_label else 'Вернуться назад' %}
+{% elif cms_exit_section == 'news' %}
   {% set cms_exit_url = url_for('cabinet.news_list') %}
   {% set cms_exit_title = 'Выйти из редактора новостей' %}
 {% elif cms_exit_section == 'videos' %}

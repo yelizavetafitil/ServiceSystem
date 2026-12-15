@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ПРОГРЕСС — презентация системы</title>
+  <style>
+    :root {
+      --bg: #0b1f33;
+      --bg2: #12324f;
+      --accent: #2f7dd1;
+      --accent2: #3aa0a8;
+      --text: #f4f7fb;
+      --muted: #b7c6d8;
+      --card: rgba(255, 255, 255, 0.06);
+      --line: rgba(255, 255, 255, 0.12);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%;
+      font-family: "Segoe UI", "PT Sans", system-ui, sans-serif;
+      background: radial-gradient(1200px 700px at 10% -10%, #1b4f7a 0%, transparent 55%),
+                  radial-gradient(900px 600px at 100% 0%, #1a5c62 0%, transparent 45%),
+                  linear-gradient(160deg, var(--bg), var(--bg2));
+      color: var(--text);
+      overflow: hidden;
+    }
+    .deck { height: 100%; position: relative; }
+    .slide {
+      position: absolute; inset: 0;
+      display: none; padding: 48px 64px 72px;
+      animation: fadeIn .35s ease;
+    }
+    .slide.active { display: grid; align-content: center; gap: 20px; }
+    .slide.hero { align-content: center; text-align: center; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: none; }
+    }
+    .brand {
+      letter-spacing: .08em; text-transform: uppercase;
+      color: var(--accent2); font-size: 13px; font-weight: 700;
+    }
+    h1 { margin: 0; font-size: clamp(28px, 4vw, 48px); line-height: 1.15; font-weight: 700; }
+    h2 { margin: 0; font-size: clamp(22px, 3vw, 34px); line-height: 1.2; }
+    .lead { margin: 0; color: var(--muted); font-size: clamp(15px, 1.6vw, 19px); max-width: 820px; }
+    .hero .lead { margin: 0 auto; }
+    .meta { color: var(--muted); font-size: 14px; }
+    .grid-2 {
+      display: grid; grid-template-columns: 1.1fr .9fr; gap: 28px; align-items: start;
+    }
+    .grid-3 {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 16px; padding: 18px 20px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 17px; }
+    .card p, .card li { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+    .card ul { margin: 0; padding-left: 18px; }
+    .shot-wrap {
+      border-radius: 14px; overflow: hidden;
+      border: 1px solid var(--line);
+      box-shadow: 0 18px 50px rgba(0,0,0,.35);
+      background: #061018;
+      max-height: min(58vh, 620px);
+    }
+    .shot-wrap img {
+      display: block; width: 100%; height: auto;
+      max-height: min(58vh, 620px); object-fit: contain; object-position: top;
+      background: #0a1622;
+    }
+    .shot-full { max-width: 1100px; margin: 0 auto; width: 100%; }
+    .bullets { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+    .bullets li {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 12px; padding: 12px 14px; color: var(--muted); font-size: 15px;
+    }
+    .bullets strong { color: var(--text); }
+    .footer-bar {
+      position: fixed; left: 0; right: 0; bottom: 0;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 24px; background: rgba(6, 16, 28, .72);
+      border-top: 1px solid var(--line); backdrop-filter: blur(8px);
+      font-size: 13px; color: var(--muted); z-index: 5;
+    }
+    .nav-btns { display: flex; gap: 8px; }
+    button {
+      appearance: none; border: 1px solid var(--line); background: rgba(255,255,255,.06);
+      color: var(--text); border-radius: 999px; padding: 8px 14px; cursor: pointer; font: inherit;
+    }
+    button:hover { background: rgba(255,255,255,.12); }
+    .progress {
+      position: fixed; top: 0; left: 0; height: 3px; background: linear-gradient(90deg, var(--accent), var(--accent2));
+      width: 0; z-index: 6; transition: width .25s ease;
+    }
+    .kbd { opacity: .75; }
+    @media (max-width: 960px) {
+      .slide { padding: 28px 20px 80px; }
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+      .shot-wrap { max-height: 42vh; }
+      .shot-wrap img { max-height: 42vh; }
+    }
+  </style>
+</head>
+<body>
+  <div class="progress" id="progress"></div>
+  <div class="deck" id="deck">
+
+    <section class="slide hero active" data-title="Титул">
+      <div class="brand">РУП «Белнипиэнергопром»</div>
+      <h1>ПРОГРЕСС</h1>
+      <p class="lead">Единая сервисная система: проекты, заявки техподдержки, база знаний и администрирование.</p>
+      <p class="meta">Презентация интерфейса · скриншоты с локального стенда :8095</p>
+    </section>
+
+    <section class="slide" data-title="О системе">
+      <div class="brand">Обзор</div>
+      <h2>Что умеет система</h2>
+      <div class="grid-3">
+        <div class="card">
+          <h3>Проекты (АРМ)</h3>
+          <p>Канбан, диаграмма Ганта, календарь, зависимости задач, архив после приёмки этапа.</p>
+        </div>
+        <div class="card">
+          <h3>Заявки</h3>
+          <p>«Мои» и «Все», список/канбан, карточка заявки, архив закрытых, уведомления в шапке.</p>
+        </div>
+        <div class="card">
+          <h3>База знаний и админ</h3>
+          <p>Инструкции, новости, CMS-редактор; договоры, роли, маршрутизация, аудит.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="Вход">
+      <div class="grid-2">
+        <div>
+          <div class="brand">Доступ</div>
+          <h2>Экран входа</h2>
+          <ul class="bullets">
+            <li><strong>Роли:</strong> администратор, аудитор, исполнитель, заказчик</li>
+            <li><strong>Единый вход</strong> в проекты, заявки и базу знаний</li>
+            <li>После авторизации — рабочее пространство по правам пользователя</li>
+          </ul>
+        </div>
+        <div class="shot-wrap"><img src="screens/01-login.png" alt="Экран входа" /></div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="Админ">
+      <div class="grid-2">
+        <div>
+          <div class="brand">Администрирование</div>
+          <h2>Панель администратора</h2>
+          <ul class="bullets">
+            <li>Сводка: пользователи, договоры, открытые заявки, плагины</li>
+            <li>Договоры, роли, категории, маршрутизация заявок</li>
+            <li>Справочники, материалы, видеоинструкции, журнал аудита</li>
+          </ul>
+        </div>
+        <div class="shot-wrap"><img src="screens/02-admin.png" alt="Админ-панель" /></div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="Заявки — список">
+      <div class="grid-2">
+        <div>
+          <div class="brand">Заявки</div>
+          <h2>Список и переключение вида</h2>
+          <ul class="bullets">
+            <li>Режимы <strong>Список</strong> / <strong>Канбан</strong> с сохранением в сессии</li>
+            <li>«Мои заявки» и «Все заявки»</li>
+            <li>Архив закрытых — пакетный перенос по чекбоксам</li>
+          </ul>
+        </div>
+        <div class="shot-wrap"><img src="screens/03-tickets-list.png" alt="Список заявок" /></div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="Заявки — канбан">
+      <div class="grid-2">
+        <div>
+          <div class="brand">Заявки</div>
+          <h2>Канбан по этапам</h2>
+          <ul class="bullets">
+            <li>Колонки: Новые → Назначенные → На верификации → К выдаче</li>
+            <li>Приоритеты и цветные маркеры на карточках</li>
+            <li>Опционально — показ архива</li>
+          </ul>
+        </div>
+        <div class="shot-wrap"><img src="screens/04-tickets-kanban.png" alt="Канбан заявок" /></div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="Карточка заявки">
+      <div class="grid-2">
+        <div>
+          <div class="brand">Заявки</div>
+          <h2>Карточка заявки</h2>
+          <ul class="bullets">
+            <li>Автор, описание, приоритет и статус</li>
+            <li>Вкладки: суть, история, форма ответа</li>
+            <li>Связь с договором и проектом техподдержки</li>
+          </ul>
+        </div>
+        <div class="shot-wrap"><img src="screens/08-ticket-detail.png" alt="Карточка заявки" /></div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="Уведомления">
+      <div class="grid-2">
+        <div>
+          <div class="brand">Коммуникации</div>
+          <h2>Уведомления в приложении</h2>
+          <ul class="bullets">
+            <li>Отдельные панели: <strong>заявки</strong> и <strong>задачи</strong></li>
+            <li>Тосты со срочными задачами; переход по ссылке в карточку</li>
+            <li>Прокрутка списка, удаление и очистка панели</li>
+          </ul>
+        </div>
+        <div class="shot-wrap"><img src="screens/09-notifications.png" alt="Панель уведомлений" /></div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="Проекты — канбан">
+      <div class="grid-2">
+        <div>
+          <div class="brand">Проекты</div>
+          <h2>АРМ — канбан задач</h2>
+          <ul class="bullets">
+            <li>Этапы: ожидание, к исполнению, в работе, верификация, выполнено</li>
+            <li>Блокирующие связи и индикаторы «ожидает…»</li>
+            <li>Фильтры по проекту, архив после приёмки</li>
+          </ul>
+        </div>
+        <div class="shot-wrap"><img src="screens/05-projects-kanban.png" alt="Канбан проектов" /></div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="Проекты — Гант">
+      <div class="grid-2">
+        <div>
+          <div class="brand">Проекты</div>
+          <h2>Диаграмма Ганта</h2>
+          <ul class="bullets">
+            <li>Иерархия задач и подзадач</li>
+            <li>Масштаб: день / неделя / месяц / квартал</li>
+            <li>Связи FS, сроки и навигация по шкале</li>
+          </ul>
+        </div>
+        <div class="shot-wrap"><img src="screens/06-projects-gantt.png" alt="Диаграмма Ганта" /></div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="База знаний">
+      <div class="grid-2">
+        <div>
+          <div class="brand">Контент</div>
+          <h2>База знаний</h2>
+          <ul class="bullets">
+            <li>Новости, инструкции, плагины, видео</li>
+            <li>Поиск по статьям, тегам и категориям</li>
+            <li>Редактор инструкций (CMS) для администраторов</li>
+          </ul>
+        </div>
+        <div class="shot-wrap"><img src="screens/07-knowledge-base.png" alt="База знаний" /></div>
+      </div>
+    </section>
+
+    <section class="slide hero" data-title="Итог">
+      <div class="brand">Итог</div>
+      <h1>ПРОГРЕСС готов к демонстрации</h1>
+      <p class="lead">Проекты · заявки · уведомления · база знаний · администрирование — в одном интерфейсе.</p>
+      <div class="grid-3" style="max-width:920px;margin:12px auto 0;text-align:left">
+        <div class="card"><h3>Открыть</h3><p>Файл <code>docs/presentation/index.html</code> в браузере</p></div>
+        <div class="card"><h3>Навигация</h3><p>← → или кнопки внизу · пробел — вперёд</p></div>
+        <div class="card"><h3>Скриншоты</h3><p>Папка <code>screens/</code> рядом с презентацией</p></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="footer-bar">
+    <div id="caption">1 / 12 · Титул</div>
+    <div class="nav-btns">
+      <span class="kbd">← → · Space</span>
+      <button type="button" id="prev">Назад</button>
+      <button type="button" id="next">Вперёд</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const slides = Array.from(document.querySelectorAll(".slide"));
+      const caption = document.getElementById("caption");
+      const progress = document.getElementById("progress");
+      let i = 0;
+
+      function show(n) {
+        i = Math.max(0, Math.min(slides.length - 1, n));
+        slides.forEach((s, idx) => s.classList.toggle("active", idx === i));
+        caption.textContent = (i + 1) + " / " + slides.length + " · " + (slides[i].dataset.title || "");
+        progress.style.width = ((i + 1) / slides.length * 100) + "%";
+        history.replaceState(null, "", "#" + (i + 1));
+      }
+
+      document.getElementById("prev").addEventListener("click", () => show(i - 1));
+      document.getElementById("next").addEventListener("click", () => show(i + 1));
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") { e.preventDefault(); show(i + 1); }
+        if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); show(i - 1); }
+        if (e.key === "Home") show(0);
+        if (e.key === "End") show(slides.length - 1);
+      });
+
+      const fromHash = parseInt((location.hash || "").replace("#", ""), 10);
+      show(Number.isFinite(fromHash) && fromHash >= 1 ? fromHash - 1 : 0);
+    })();
+  </script>
+</body>
+</html>

@@ -29,6 +29,34 @@
   </form>
 
   <section class="card projects-cms-card projects-archive-section">
+    <h2 class="projects-cms-subheading">Проекты в архиве{% if archived_projects %} · {{ archived_projects|length }}{% endif %}</h2>
+    {% if archived_projects %}
+    <p class="muted projects-cms-hint">Скрыты с Ганта, канбана и списка управления. Задачи и договор сохраняются.</p>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Название</th><th>Договор</th><th></th></tr></thead>
+        <tbody>
+          {% for p in archived_projects %}
+          <tr>
+            <td>{{ p.name }}</td>
+            <td>{{ p.contract.number if p.contract else '—' }}</td>
+            <td class="projects-archive-row-actions">
+              <form method="post" action="{{ url_for('projects.manage_restore', pid=p.id) }}" class="inline-form">
+                {{ csrf_field() }}
+                <button type="submit" class="btn btn-outline btn-sm">Вернуть</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted">Архивных проектов нет.</p>
+    {% endif %}
+  </section>
+
+  <section class="card projects-cms-card projects-archive-section">
     <h2 class="projects-cms-subheading">После приёмки этапа</h2>
     {% if archive_prompts %}
     <p class="muted projects-cms-hint">Куратор принял этап — можно скрыть его задачи в архив или вернуть обратно.</p>

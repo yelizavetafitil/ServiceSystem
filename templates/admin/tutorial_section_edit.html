@@ -4,10 +4,20 @@
 {% block head %}{% from "macros/editor.html" import cms_editor_assets %}{{ cms_editor_assets() }}{% endblock %}
 {% block content %}
 <div class="container cms-page">
-  <a href="{{ url_for('admin.tutorial_edit', tid=tutorial.id) }}#tutorial-structure" class="back-link">← Структура: {{ tutorial.title }}</a>
+  {% set read_url = url_for('cabinet.tutorial_detail', slug=preview_slug, lesson_slug=section_page_slug) %}
+  <a href="{{ read_url }}" class="back-link">← К статье</a>
   <div class="card cms-editor-card">
-    <p class="hint">Текст этой страницы открывается в ЛК по клику на заголовок раздела (подразделы не обязательны).</p>
-    <h1 class="section-title">Раздел: {{ section.title }}</h1>
+    <div class="page-header">
+      <div>
+        <p class="hint">Текст этой страницы открывается в ЛК по клику на заголовок раздела (подразделы не обязательны).</p>
+        <h1 class="section-title">Раздел: {{ section.title }}</h1>
+      </div>
+      <div class="page-header-actions">
+        {% set cms_exit_href = read_url %}
+        {% set cms_exit_label = 'Вернуться к статье' %}
+        {% include "admin/cms_exit.html" %}
+      </div>
+    </div>
     <form method="post">
       {{ csrf_field() }}
       <div class="form-group">
@@ -20,6 +30,7 @@
       </div>
       <div class="form-actions">
         <button class="btn btn-primary">Сохранить</button>
+        <a class="btn btn-outline" href="{{ read_url }}">К статье</a>
         <a class="btn btn-secondary" href="{{ url_for('admin.tutorial_edit', tid=tutorial.id) }}#tutorial-structure">К структуре</a>
         {% if preview_slug %}
         <a class="btn btn-outline" href="{{ url_for('cabinet.tutorial_detail', slug=preview_slug, lesson_slug=section_page_slug) }}" target="_blank" rel="noopener">Предпросмотр в ЛК</a>

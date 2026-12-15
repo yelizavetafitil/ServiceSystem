@@ -3,7 +3,7 @@
 
 {% block title %}Управление проектами{% endblock %}
 
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=178">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=181">{% endblock %}
 
 {% block content %}
 
@@ -39,11 +39,16 @@
 
     <div class="table-wrap">
 
-      <table class="table">
+      <table class="table projects-manage-table projects-manage-projects">
 
         <thead>
 
-          <tr><th>Название</th><th>Договор</th><th>Крайний срок</th><th></th></tr>
+          <tr>
+            <th class="projects-manage-name">Название</th>
+            <th class="projects-manage-col-contract">Договор</th>
+            <th class="projects-manage-col-due">Крайний срок</th>
+            <th class="projects-manage-row-actions"></th>
+          </tr>
 
         </thead>
 
@@ -53,9 +58,9 @@
 
           <tr>
 
-            <td>{{ p.name }}</td>
+            <td class="projects-manage-name">{{ p.name }}</td>
 
-            <td>
+            <td class="projects-manage-col-contract">
               {% if p.id in editable_ids %}
               <form method="post" class="projects-contract-number-form">
                 {{ csrf_field() }}
@@ -69,10 +74,17 @@
               {% endif %}
             </td>
 
-            <td>{{ p.deadline.strftime('%d.%m.%Y') if p.deadline else '—' }}</td>
+            <td class="projects-manage-col-due">{{ p.deadline.strftime('%d.%m.%Y') if p.deadline else '—' }}</td>
 
             <td class="projects-manage-row-actions">
               <a href="{{ url_for('projects.manage_edit', pid=p.id) }}">Карточка</a>
+              <form method="post" action="{{ url_for('projects.manage_archive', pid=p.id) }}" class="inline-form"
+                    data-confirm="Отправить «{{ p.name }}» в архив? Он исчезнет с Ганта и канбана. Вернуть можно в разделе «Архив»."
+                    data-confirm-title="Архив проекта"
+                    data-confirm-ok="В архив">
+                {{ csrf_field() }}
+                <button type="submit" class="projects-row-archive">В архив</button>
+              </form>
               <form method="post" action="{{ url_for('projects.manage_delete', pid=p.id) }}" class="inline-form"
                     data-confirm="Удалить «{{ p.name }}» вместе с этапами и задачами? Заявки заказчика останутся. Это нельзя отменить."
                     data-confirm-title="Удаление проекта"

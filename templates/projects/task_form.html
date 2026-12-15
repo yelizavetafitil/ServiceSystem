@@ -3,7 +3,8 @@
 {% block title %}{% if parent_task %}Подзадача{% else %}Новая задача{% endif %}{% endblock %}
 {% block body_class %}{% if request.args.get('popup') == '1' %} projects-task-popup{% endif %}{% endblock %}
 {% block head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=174">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=182">
+<script src="{{ url_for('static', filename='js/task-desc-editor.js') }}?v=2" defer></script>
 <script src="{{ url_for('static', filename='js/task-date-duration.js') }}?v=1"></script>
 <script src="{{ url_for('static', filename='js/task-project-tree-nav.js') }}?v=14"></script>
 {% endblock %}
@@ -80,7 +81,21 @@
             </div>
             <div class="projects-task-single-fields">
               <div class="form-group"><label>Название</label><input name="title" id="task-title-input" class="form-control"></div>
-              <div class="form-group"><label>Описание</label><textarea name="description" class="form-control" rows="3"></textarea></div>
+              <div class="form-group">
+                <label>Описание</label>
+                <div class="task-wysiwyg" data-task-wysiwyg>
+                  <div class="task-wysiwyg-bar" role="toolbar" aria-label="Оформление описания">
+                    <button type="button" data-cmd="bold" title="Жирный"><b>Ж</b></button>
+                    <button type="button" data-cmd="italic" title="Курсив"><i>К</i></button>
+                    <button type="button" data-cmd="underline" title="Подчёркнутый"><u>Ч</u></button>
+                    <button type="button" data-cmd="insertUnorderedList" title="Список">• Список</button>
+                    <button type="button" data-cmd="insertOrderedList" title="Нумерация">1. Список</button>
+                    <button type="button" data-cmd="removeFormat" title="Убрать оформление">Очистить</button>
+                  </div>
+                  <div class="task-wysiwyg-area" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Описание" data-placeholder="Постановка задачи…"></div>
+                  <textarea name="description" class="task-wysiwyg-source"></textarea>
+                </div>
+              </div>
             </div>
           </div>
 

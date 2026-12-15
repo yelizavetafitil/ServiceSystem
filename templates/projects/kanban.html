@@ -104,7 +104,7 @@
           {{ project_task_link(parent_task, text='← ' ~ parent_task.title, class='projects-kanban-parent-tag', title='Родительская задача', arm_view='kanban') }}
           {% endif %}
           {% endif %}
-          {% if t.project %}<p class="projects-kanban-meta">{{ t.project.name }}{% if t.stage %} · {{ t.stage.title }}{% endif %}</p>{% endif %}
+          {% if t.stage %}<p class="projects-kanban-meta">{{ t.stage.title }}</p>{% endif %}
           {% if t.due_date %}<p class="projects-kanban-due">до {{ t.due_date.strftime('%d.%m.%Y') }}{% if t.overdue_days %} · +{{ t.overdue_days }} д.{% endif %}</p>{% endif %}
           {% if t.ticket and t.ticket.resolution_deadline %}
           <p class="projects-sla-countdown" data-deadline="{{ t.ticket.resolution_deadline.isoformat() }}">Срок: …</p>

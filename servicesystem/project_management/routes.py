@@ -44,6 +44,7 @@ from servicesystem.project_management.services import (
     normalize_blocked_tasks_to_waiting,
     task_kanban_board_column,
     non_working_dates_message,
+    workday_snap_offer,
     cascade_fs_successors_only,
     parent_date_window,
     project_dates_violation_message,
@@ -61,7 +62,10 @@ from servicesystem.project_management.services import (
     tasks_for_user_query,
     update_customer_curator_window,
     executors_for_project,
+    auditor_project_ids_query,
     is_project_member,
+    limit_projects_query,
+    user_on_project,
     stages_pending_archive_prompt,
     archive_stage_tasks,
     restore_stage_tasks,
@@ -374,6 +378,10 @@ def arm():
     include_done = view in ("kanban", "gantt")
     if current_user.is_admin or current_user.is_auditor:
         tasks_q = ProjectTask.query
+        if current_user.is_auditor:
+            tasks_q = tasks_q.filter(
+                ProjectTask.project_id.in_(auditor_project_ids_query(current_user))
+            )
         if project_id:
             tasks_q = tasks_q.filter_by(project_id=project_id)
         if not include_done:
@@ -422,7 +430,7 @@ def arm():
         gantt_show_subtasks=gantt_show_subtasks,
         cal_mode=cal_mode,
         archive_pending_count=(
-            len(stages_pending_archive_prompt(project_id=project_id))
+            _archive_pending_count(project_id)
             if (current_user.is_admin or current_user.is_auditor)
             else 0
         ),
@@ -542,10 +550,20 @@ def arm():
     )
 
 
+def _archive_pending_count(project_id: int | None) -> int:
+    prompts = stages_pending_archive_prompt(project_id=project_id)
+    if current_user.is_admin:
+        return len(prompts)
+    own_ids = {row[0] for row in auditor_project_ids_query(current_user).all()}
+    return sum(1 for row in prompts if row["project_id"] in own_ids)
+
+
 def _projects_visible():
-    q = Project.query.filter_by(is_active=True, is_template=False)
-    if current_user.is_admin or current_user.is_auditor:
+    q = Project.query.filter_by(is_active=True, is_template=False, is_archived=False)
+    if current_user.is_admin:
         return q.order_by(Project.name).all()
+    if current_user.is_auditor:
+        return limit_projects_query(q, current_user).order_by(Project.name).all()
     if current_user.role == "customer_curator":
         return q.filter_by(customer_curator_id=current_user.id).order_by(Project.name).all()
     if current_user.is_executor:
@@ -806,7 +824,16 @@ def manage_list():
         flash(f"Договора «{number}» не было — он создан и привязан к проекту «{proj.name}».", "success")
         flash(created_msg, "info")
         return redirect(url_for("projects.manage_list"))
-    items = Project.query.filter_by(is_template=False).order_by(Project.name).all()
+    items = (
+        limit_projects_query(
+            Project.query.filter_by(is_template=False, is_archived=False),
+            current_user,
+        )
+        .order_by(Project.name)
+        .all()
+    )
+    if current_user.is_auditor and not current_user.is_admin:
+        items = [p for p in items if user_can_manage_project(current_user, p)]
     templates = Project.query.filter_by(is_template=True).order_by(Project.name).all()
     editable_ids = {p.id for p in items if user_can_manage_project(current_user, p)}
     template_editable_ids = {p.id for p in templates if user_can_manage_project(current_user, p)}
@@ -831,6 +858,38 @@ def manage_delete(pid):
     db.session.commit()
     flash(f"Проект «{name}» удалён.", "success")
     return redirect(url_for("projects.manage_list"))
+
+
+@bp.route("/manage/<int:pid>/archive", methods=["POST"])
+@login_required
+@staff_required
+def manage_archive(pid):
+    from datetime import datetime, timezone
+
+    proj = db.session.get(Project, pid) or abort(404)
+    if proj.is_template:
+        abort(404)
+    if not user_can_delete_project(current_user, proj):
+        abort(403)
+    proj.is_archived = True
+    proj.archived_at = datetime.now(timezone.utc)
+    db.session.commit()
+    flash(f"Проект «{proj.name}» отправлен в архив.", "success")
+    return redirect(url_for("projects.manage_list"))
+
+
+@bp.route("/manage/<int:pid>/restore", methods=["POST"])
+@login_required
+@staff_required
+def manage_restore(pid):
+    proj = db.session.get(Project, pid) or abort(404)
+    if not user_can_delete_project(current_user, proj):
+        abort(403)
+    proj.is_archived = False
+    proj.archived_at = None
+    db.session.commit()
+    flash(f"Проект «{proj.name}» возвращён из архива.", "success")
+    return redirect(url_for("projects.archive_hub"))
 
 def _create_project_contract(org_id: int, number: str, signed_at=None, service_end=None):
     """Новый договор с одноразовым master-доступом. Коммит делает вызывающий код."""
@@ -896,7 +955,9 @@ def manage_new():
     contracts = Contract.query.order_by(Contract.number).all()
     organizations = Organization.query.order_by(Organization.name).all()
     auditors = User.query.filter_by(role="auditor", is_active=True).all()
-    executors = User.query.filter_by(role="executor", is_active=True).all()
+    executors = User.query.filter(
+        User.role.in_(("executor", "admin")), User.is_active.is_(True)
+    ).order_by(User.full_name).all()
     customers = User.query.filter(User.role.in_(("customer", "customer_curator")), User.is_active.is_(True)).all()
     templates = Project.query.filter_by(is_template=True, is_active=True).order_by(Project.name).all()
     preset_template_id = request.args.get("template", type=int)
@@ -1118,8 +1179,8 @@ def manage_edit(pid):
         elif action == "member_add":
             uid = request.form.get("member_user_id", type=int)
             user = db.session.get(User, uid) if uid else None
-            if not user or not user.is_active or user.role not in ("executor", "auditor"):
-                flash("Выберите активного исполнителя или ГИП.", "warning")
+            if not user or not user.is_active or user.role not in ("executor", "auditor", "admin"):
+                flash("Выберите активного исполнителя, ГИП или администратора.", "warning")
             elif ProjectMember.query.filter_by(project_id=proj.id, user_id=user.id).first():
                 flash(f"{user.full_name} уже в команде.", "info")
             else:
@@ -1199,7 +1260,9 @@ def manage_edit(pid):
                 )
         return redirect(url_for("projects.manage_edit", pid=pid))
     contracts = Contract.query.order_by(Contract.number).all()
-    staff = User.query.filter(User.role.in_(("auditor", "executor")), User.is_active.is_(True)).all()
+    staff = User.query.filter(
+        User.role.in_(("auditor", "executor", "admin")), User.is_active.is_(True)
+    ).order_by(User.full_name).all()
     customers = User.query.filter(User.role.in_(("customer", "customer_curator")), User.is_active.is_(True)).all()
     members = (
         ProjectMember.query.filter_by(project_id=proj.id)
@@ -1211,10 +1274,10 @@ def manage_edit(pid):
     team_users = [
         m.user
         for m in members
-        if m.user and m.user.is_active and m.user.role in ("executor", "auditor")
+        if m.user and m.user.is_active and m.user.role in ("executor", "auditor", "admin")
     ]
     team_candidates = [
-        u for u in staff if u.role in ("executor", "auditor") and u.id not in member_ids
+        u for u in staff if u.role in ("executor", "auditor", "admin") and u.id not in member_ids
     ]
     return render_template(
         "projects/project_edit.html",
@@ -1266,11 +1329,18 @@ def task_new():
     if not user_can_create_task(current_user, parent_id=parent_id):
         abort(403)
     preset_project_id = request.args.get("project", type=int)
+    if current_user.is_auditor and not current_user.is_admin and preset_project_id:
+        preset_proj = db.session.get(Project, preset_project_id)
+        if preset_proj and not preset_proj.is_template and not user_on_project(current_user, preset_proj):
+            preset_project_id = None
     preset_stage_id = request.args.get("stage", type=int)
     arm_view = _arm_view_from_request()
     if arm_view:
         _remember_arm_back(arm_view, preset_project_id)
-    projects_q = Project.query.filter_by(is_active=True)
+    projects_q = limit_projects_query(
+        Project.query.filter_by(is_active=True, is_archived=False),
+        current_user,
+    )
     if preset_project_id and (current_user.is_admin or current_user.is_auditor):
         tpl = db.session.get(Project, preset_project_id)
         if tpl and tpl.is_template:
@@ -1322,6 +1392,10 @@ def task_new():
         project_id = request.form.get("project_id", type=int)
         if parent_task:
             project_id = parent_task.project_id
+        if current_user.is_auditor and project_id:
+            target = db.session.get(Project, project_id)
+            if not user_on_project(current_user, target):
+                abort(403)
         stage_id = request.form.get("stage_id", type=int) or None
         if parent_task and not stage_id:
             stage_id = parent_task.stage_id
@@ -1800,6 +1874,14 @@ def task_detail(tid):
         if session.get(_ARM_BACK_VIEW_KEY):
             cq["arm_view"] = session.get(_ARM_BACK_VIEW_KEY)
         child_new_url = url_for("projects.task_new", **cq)
+    same_level_q = {"project": task.project_id}
+    if task.parent_id:
+        same_level_q["parent"] = task.parent_id
+    elif task.stage_id:
+        same_level_q["stage"] = task.stage_id
+    if session.get(_ARM_BACK_VIEW_KEY):
+        same_level_q["arm_view"] = session.get(_ARM_BACK_VIEW_KEY)
+    same_level_new_url = url_for("projects.task_new", **same_level_q) if task.project_id else None
     return render_template(
         "projects/task_detail.html",
         task=task,
@@ -1819,6 +1901,7 @@ def task_detail(tid):
         offer_child=offer_child,
         sibling_new_url=sibling_new_url,
         child_new_url=child_new_url,
+        same_level_new_url=same_level_new_url,
         sibling_parent_title=(task.parent.title if task.parent else ""),
         project_stages=project_stages,
         blocked=blocked,
@@ -1894,10 +1977,10 @@ def gantt_task_dates(tid):
         task.due_date = task.start_date
     if task.due_date and not task.start_date:
         task.start_date = task.due_date
-    nw = non_working_dates_message(task.start_date, task.due_date, task.project)
-    if nw:
+    offer = workday_snap_offer(task)
+    if offer and not data.get("snap_workdays"):
         db.session.rollback()
-        return jsonify({"error": "non_working", "message": nw}), 400
+        return jsonify({"error": "non_working", **offer}), 400
     parent = task.parent
     if parent and not dates_within_parent(task.start_date, task.due_date, parent):
         p_start, p_due = parent_date_window(parent)
@@ -1954,6 +2037,8 @@ def gantt_task_panel(tid):
     task = db.session.get(ProjectTask, tid) or abort(404)
     if not (current_user.is_admin or current_user.is_auditor):
         abort(403)
+    if current_user.is_auditor and not user_on_project(current_user, task.project):
+        abort(403)
     data = request.get_json(silent=True) or {}
     start_s = (data.get("start_date") or "").strip()
     due_s = (data.get("due_date") or "").strip()
@@ -1968,10 +2053,10 @@ def gantt_task_panel(tid):
     if task.start_date and task.due_date and task.due_date < task.start_date:
         task.start_date, task.due_date = task.due_date, task.start_date
     if start_s or due_s:
-        nw = non_working_dates_message(task.start_date, task.due_date, task.project)
-        if nw:
+        offer = workday_snap_offer(task)
+        if offer and not data.get("snap_workdays"):
             db.session.rollback()
-            return jsonify({"error": "non_working", "message": nw}), 400
+            return jsonify({"error": "non_working", **offer}), 400
         parent = task.parent
         if parent and not dates_within_parent(task.start_date, task.due_date, parent):
             p_start, p_due = parent_date_window(parent)
@@ -2132,6 +2217,10 @@ def gantt_reorder():
     project_ids = {t.project_id for t in tasks}
     if len(project_ids) > 1:
         return jsonify({"error": "mixed_projects"}), 400
+    if current_user.is_auditor:
+        for task in tasks:
+            if not user_on_project(current_user, task.project):
+                abort(403)
     for idx, tid in enumerate(task_ids):
         by_id[tid].gantt_sort = idx + 1
     db.session.commit()
@@ -2186,8 +2275,17 @@ def archive_hub():
     if not (current_user.is_admin or current_user.is_auditor):
         abort(403)
     project_id = request.args.get("project", type=int)
+    if current_user.is_auditor and project_id:
+        chosen = db.session.get(Project, project_id)
+        if not user_on_project(current_user, chosen):
+            project_id = None
     prompts = stages_pending_archive_prompt(project_id=project_id)
+    if current_user.is_auditor:
+        own_ids = {row[0] for row in auditor_project_ids_query(current_user).all()}
+        prompts = [row for row in prompts if row["project_id"] in own_ids]
     q = ProjectTask.query.filter_by(kanban_status="archived")
+    if current_user.is_auditor:
+        q = q.filter(ProjectTask.project_id.in_(auditor_project_ids_query(current_user)))
     if project_id:
         q = q.filter_by(project_id=project_id)
     archived_tasks = (
@@ -2195,15 +2293,19 @@ def archive_hub():
         .limit(300)
         .all()
     )
-    projects = (
-        Project.query.filter_by(is_template=False).order_by(Project.name).all()
-        if (current_user.is_admin or current_user.is_auditor)
-        else []
-    )
+    projects = limit_projects_query(
+        Project.query.filter_by(is_template=False),
+        current_user,
+    ).order_by(Project.name).all()
+    archived_projects = limit_projects_query(
+        Project.query.filter_by(is_template=False, is_archived=True),
+        current_user,
+    ).order_by(Project.name).all()
     return render_template(
         "projects/archive.html",
         archive_prompts=prompts,
         archived_tasks=archived_tasks,
+        archived_projects=archived_projects,
         wbs_by_id=build_tasks_wbs_map(archived_tasks),
         filter_project=project_id,
         projects=projects,
@@ -2218,6 +2320,8 @@ def stage_archive_tasks_route(sid):
     if not (current_user.is_admin or current_user.is_auditor):
         abort(403)
     stage = db.session.get(ProjectStage, sid) or abort(404)
+    if current_user.is_auditor and not user_on_project(current_user, stage.project):
+        abort(403)
     if stage.acceptance_status not in ("accepted", "accepted_remarks"):
         flash("Архивация доступна после приёмки этапа куратором.", "warning")
         return redirect(url_for("projects.archive_hub", project=stage.project_id))
@@ -2234,6 +2338,8 @@ def stage_restore_tasks_route(sid):
     if not (current_user.is_admin or current_user.is_auditor):
         abort(403)
     stage = db.session.get(ProjectStage, sid) or abort(404)
+    if current_user.is_auditor and not user_on_project(current_user, stage.project):
+        abort(403)
     to_status = (request.form.get("to_status") or "done").strip()
     n = restore_stage_tasks(stage, current_user, to_status=to_status)
     db.session.commit()
@@ -2248,6 +2354,8 @@ def task_restore_from_archive(tid):
     if not (current_user.is_admin or current_user.is_auditor):
         abort(403)
     task = db.session.get(ProjectTask, tid) or abort(404)
+    if current_user.is_auditor and not user_on_project(current_user, task.project):
+        abort(403)
     if task.kanban_status != "archived":
         flash("Задача не в архиве.", "warning")
         return redirect(url_for("projects.archive_hub", project=task.project_id))
@@ -2291,6 +2399,8 @@ def archive_restore_selected():
     for tid in ids:
         task = db.session.get(ProjectTask, tid)
         if not task or task.kanban_status != "archived":
+            continue
+        if current_user.is_auditor and not user_on_project(current_user, task.project):
             continue
         move_task_kanban(
             task,
@@ -2705,6 +2815,28 @@ def _gantt_col_px(scale: str, n_cols: int) -> int:
     if scale == "quarter" and n_cols > 18:
         return max(200, base - 40)
     return base
+
+
+def _mark_non_working_columns(columns: list[dict], projects, scale: str) -> None:
+    """Подсветка сб/вс и госпраздников, если проект их не считает рабочими."""
+    if scale == "quarter":
+        return
+    from servicesystem.project_management.work_calendar import is_public_holiday, is_weekend
+
+    projs = [p for p in (projects or []) if p]
+    mark_weekends = any(getattr(p, "skip_weekends", False) for p in projs) if projs else True
+    mark_holidays = any(getattr(p, "skip_public_holidays", False) for p in projs) if projs else True
+    if not mark_weekends and not mark_holidays:
+        return
+    for col in columns:
+        d = col.get("date")
+        if not isinstance(d, date):
+            continue
+        weekend = bool(mark_weekends and is_weekend(d))
+        holiday = bool(mark_holidays and is_public_holiday(d))
+        col["is_weekend"] = weekend
+        col["is_holiday"] = holiday
+        col["is_non_working"] = weekend or holiday
 
 
 def _gantt_columns(span_start: date, span_end: date, scale: str) -> list[dict]:
@@ -3152,6 +3284,7 @@ def _gantt_layout(
         span_start = _month_start(span_start)
         span_end = _month_end(span_end)
     columns = _gantt_columns(span_start, span_end, scale)
+    _mark_non_working_columns(columns, projects, scale)
     n_cols = max(1, len(columns))
     col_px = _gantt_col_px(scale, n_cols)
     dated_flat = _gantt_collect_dated(tasks)
