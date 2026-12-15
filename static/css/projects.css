@@ -1063,6 +1063,9 @@ a.is-link-disabled {
   flex: 0 0 var(--gantt-timeline-min, 360px);
   width: var(--gantt-timeline-min, 360px);
   min-width: var(--gantt-timeline-min, 360px);
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
 }
 .projects-gantt-cols-head,
 .projects-gantt-cols-track,
@@ -1075,6 +1078,9 @@ a.is-link-disabled {
 .projects-gantt-cols-track {
   min-height: 56px;
   isolation: isolate;
+  flex: 1 1 auto;
+  align-self: stretch;
+  grid-template-rows: minmax(56px, 1fr);
 }
 .projects-gantt-cols-head {
   background: #f8fafc;
@@ -1094,10 +1100,17 @@ a.is-link-disabled {
 .projects-gantt-col-head.is-non-working {
   background: #ffe4e6;
   color: #9f1239;
+  position: relative;
+  z-index: 1;
+  /* перекрывает нижнюю границу шапки, чтобы столбец выходного не обрывался */
+  box-shadow: 0 3px 0 0 #ffe4e6;
 }
 .projects-gantt-col-head.is-holiday {
   background: #fecdd3;
   color: #9f1239;
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 3px 0 0 #fecdd3;
 }
 .projects-gantt-legend-item .swatch.is-weekend { background: #ffe4e6; border: 1px solid #fda4af; }
 .projects-gantt-legend-item .swatch.is-holiday { background: #fecdd3; border: 1px solid #fb7185; }
@@ -1107,12 +1120,22 @@ a.is-link-disabled {
   box-shadow: inset 1px 0 0 #fecaca;
 }
 .projects-gantt-cell.is-non-working,
+.projects-gantt-group-cell.is-non-working {
+  background: #ffe4e6;
+  box-shadow: 0 1px 0 0 #ffe4e6;
+}
 .projects-gantt-milestone-cell.is-non-working {
-  background: rgba(244, 63, 94, 0.10);
+  background: #ffe4e6;
+  box-shadow: 0 2px 0 0 #ffe4e6;
 }
 .projects-gantt-cell.is-holiday,
+.projects-gantt-group-cell.is-holiday {
+  background: #fecdd3;
+  box-shadow: 0 1px 0 0 #fecdd3;
+}
 .projects-gantt-milestone-cell.is-holiday {
-  background: rgba(225, 29, 72, 0.16);
+  background: #fecdd3;
+  box-shadow: 0 2px 0 0 #fecdd3;
 }
 .projects-gantt-stage-guides {
   /* left в px — синхрон с ромбом этапа в шапке (projects-gantt.js) */
@@ -1144,7 +1167,27 @@ a.is-link-disabled {
   align-items: baseline;
 }
 .projects-gantt-group-dates { font-size: 11px; font-weight: 500; }
-.projects-gantt-group-band { min-height: 32px; background: #eef2ff; border-bottom: 1px solid #c7d2fe; }
+.projects-gantt-group-band {
+  display: flex;
+  flex-direction: column;
+  min-height: 32px;
+  background: transparent;
+  border-bottom: none;
+  padding: 0;
+}
+.projects-gantt-group-band-grid {
+  display: grid;
+  flex: 1 1 auto;
+  width: var(--gantt-timeline-min, 360px);
+  min-width: var(--gantt-timeline-min, 360px);
+  min-height: 32px;
+  grid-template-rows: minmax(32px, 1fr);
+}
+.projects-gantt-group-cell {
+  min-height: 32px;
+  background: #eef2ff;
+  box-shadow: inset 0 -1px 0 #c7d2fe;
+}
 .projects-gantt-body { position: relative; background: #fff; overflow: visible; }
 .projects-gantt-hscroll { position: relative; }
 .projects-gantt-fs-svg {
@@ -1180,19 +1223,28 @@ a.is-link-disabled {
 .projects-gantt-milestone-lane {
   position: relative;
   min-height: 36px;
-  padding-top: 4px;
+  padding-top: 0;
   border-bottom: 1px solid #e2e8f0;
-  background: #fff;
+  background: transparent;
   overflow: visible;
+  display: flex;
+  flex-direction: column;
 }
 .projects-gantt-milestone-lane--compact { min-height: 18px; }
 .projects-gantt-milestone-grid {
-  display: grid;
-  min-height: 28px;
+  position: absolute;
+  inset: 0;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  grid-template-rows: 1fr;
 }
 .projects-gantt-milestone-cell {
   border-right: 1px solid #f1f5f9;
-  min-height: 28px;
+  min-height: 100%;
+  height: 100%;
+  background: #fff;
 }
 .projects-gantt-milestone-tick {
   position: absolute;
@@ -1693,6 +1745,7 @@ button.projects-task-checklist-check:hover {
 .projects-gantt-project { font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .projects-gantt-cell {
   min-height: 56px;
+  height: 100%;
   border-right: 1px solid #e8edf4;
   background: #fcfdff;
   z-index: 0;

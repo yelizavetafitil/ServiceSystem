@@ -176,7 +176,11 @@
             </div>
           </div>
 
-          <div class="projects-gantt-timeline projects-gantt-group-band"></div>
+          <div class="projects-gantt-timeline projects-gantt-group-band">
+            <div class="projects-gantt-group-band-grid" style="grid-template-columns: {{ gantt_grid }};">
+              {% for col in gantt_columns %}<div class="projects-gantt-group-cell{% if col.is_non_working %} is-non-working{% endif %}{% if col.is_holiday %} is-holiday{% endif %}"></div>{% endfor %}
+            </div>
+          </div>
 
         </div>
 
@@ -321,7 +325,11 @@
             <strong>Без дат</strong>
             <span class="muted">укажите сроки в карточке или панели задачи</span>
           </div>
-          <div class="projects-gantt-timeline projects-gantt-group-band"></div>
+          <div class="projects-gantt-timeline projects-gantt-group-band">
+            <div class="projects-gantt-group-band-grid" style="grid-template-columns: {{ gantt_grid }};">
+              {% for col in gantt_columns %}<div class="projects-gantt-group-cell{% if col.is_non_working %} is-non-working{% endif %}{% if col.is_holiday %} is-holiday{% endif %}"></div>{% endfor %}
+            </div>
+          </div>
         </div>
         {% for grow in gantt_undated %}
         {% set t = grow.task %}
