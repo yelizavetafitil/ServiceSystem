@@ -101,6 +101,31 @@ PROJECT_SCHEMA_DDL: tuple[str, ...] = (
 )
 
 
+def _is_schema_race_error(exc: BaseException) -> bool:
+    """Параллельный create_all у воркеров gunicorn на PostgreSQL."""
+    msg = str(exc).lower()
+    if "pg_type_typname_nsp_index" in msg:
+        return True
+    if "duplicate key value violates unique constraint" in msg and "already exists" in msg:
+        return True
+    for attr in ("__cause__", "orig", "__context__"):
+        inner = getattr(exc, attr, None)
+        if inner and inner is not exc and _is_schema_race_error(inner):
+            return True
+    return False
+
+
+def safe_create_all() -> None:
+    """create_all без падения при гонке нескольких воркеров."""
+    try:
+        db.create_all()
+    except Exception as exc:
+        db.session.rollback()
+        if _is_schema_race_error(exc):
+            return
+        raise
+
+
 def apply_project_schema_patches() -> None:
     for sql in PROJECT_SCHEMA_PATCHES + PROJECT_SCHEMA_DDL:
         try:
@@ -132,5 +157,5 @@ def apply_project_schema_patches() -> None:
 def ensure_project_tables() -> None:
     import servicesystem.project_management.models  # noqa: F401
 
-    db.create_all()
     apply_project_schema_patches()
+    safe_create_all()

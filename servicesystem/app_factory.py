@@ -322,10 +322,6 @@ def create_app(config_class=Config):
         except Exception:
             app.logger.exception("schema patches failed")
         try:
-            db.create_all()
-        except Exception:
-            app.logger.exception("db.create_all failed")
-        try:
             from servicesystem.project_management.schema import ensure_project_tables
 
             ensure_project_tables()
