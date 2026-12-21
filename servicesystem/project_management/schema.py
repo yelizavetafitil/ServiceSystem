@@ -84,6 +84,20 @@ PROJECT_SCHEMA_DDL: tuple[str, ...] = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS ix_project_task_status_events_task_id ON project_task_status_events (task_id)",
+    """
+    CREATE TABLE IF NOT EXISTS project_attachments (
+      id SERIAL PRIMARY KEY,
+      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      kind VARCHAR(32) NOT NULL DEFAULT 'other',
+      original_name VARCHAR(512) NOT NULL,
+      stored_name VARCHAR(512) NOT NULL,
+      mime_type VARCHAR(128),
+      size_bytes BIGINT DEFAULT 0,
+      uploaded_by_id INTEGER REFERENCES users(id),
+      uploaded_at TIMESTAMPTZ DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_project_attachments_project_id ON project_attachments (project_id)",
 )
 
 

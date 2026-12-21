@@ -569,7 +569,8 @@
 
     var title = state.bar.getAttribute("data-title") || "задачу";
     var ok = await ganttConfirm(
-      "Перенести «" + title + "» на " + ruDate(dates.start) + " — " + ruDate(dates.due) + "?"
+      "Перенести «" + title + "» начиная с " + ruDate(dates.start) +
+        "? Длительность в рабочих днях сохранится, окончание перескочит через выходные и праздники."
     );
     if (!ok) {
       restoreDrag();
@@ -580,6 +581,7 @@
       var moved = await postGanttDates("/projects/gantt/tasks/" + state.taskId + "/dates", {
         start_date: dates.start,
         due_date: dates.due,
+        keep_workdays: true,
       });
       if (moved.res.ok) {
         reloadGantt();

@@ -559,6 +559,45 @@ def enforce_task_fs_start(task: ProjectTask) -> bool:
     return True
 
 
+def apply_move_keeping_workdays(task: ProjectTask, new_start: date | None, new_due: date | None) -> None:
+    """Перенос на Ганте: те же трудодни, выходные и праздники перепрыгиваются.
+
+    Новое начало — ближайший рабочий день; окончание = начало + исходная
+    длительность в рабочих днях (не календарная длина полоски).
+    """
+    from servicesystem.project_management.work_calendar import (
+        add_workday_steps,
+        project_uses_work_calendar,
+        snap_to_workday,
+        workday_steps,
+    )
+
+    old_start = task.start_date or task.due_date
+    old_due = task.due_date or task.start_date
+    start = new_start or old_start
+    due = new_due or old_due
+    if start and due and due < start:
+        start, due = due, start
+    project = task.project
+    if (
+        project_uses_work_calendar(project)
+        and old_start
+        and old_due
+        and start
+    ):
+        steps = workday_steps(old_start, old_due, project)
+        start = snap_to_workday(start, project)
+        task.start_date = start
+        task.due_date = add_workday_steps(start, steps, project)
+        return
+    task.start_date = start
+    task.due_date = due
+    if task.start_date and not task.due_date:
+        task.due_date = task.start_date
+    if task.due_date and not task.start_date:
+        task.start_date = task.due_date
+
+
 def _snap_task_dates_to_workdays(task: ProjectTask) -> bool:
     """Если даты попали на выходной/праздник — сдвинуть вперёд на рабочий день."""
     from servicesystem.project_management.work_calendar import (
@@ -1548,6 +1587,44 @@ def user_can_delete_task_attachment(user: User, task: ProjectTask, att: ProjectT
     return user_can_edit_task(user, task)
 
 
+def save_project_attachment(project: Project, file_obj, uploaded_by_id: int, *, kind: str = "other"):
+    from servicesystem.project_management.models import PROJECT_FILE_KIND_LABELS, ProjectAttachment
+
+    kind = (kind or "other").strip().lower()
+    if kind not in PROJECT_FILE_KIND_LABELS:
+        kind = "other"
+    storage = get_storage()
+    storage.ensure_dir("project_files", str(project.id))
+    orig = file_obj.filename or "file"
+    stored = f"{uuid.uuid4().hex}_{orig}"
+    rel = f"project_files/{project.id}/{stored}"
+    size = storage.save_file(rel, file_obj)
+    if size > PROJECT_FILE_MAX_BYTES:
+        raise ValueError("file_too_large")
+    return ProjectAttachment(
+        project_id=project.id,
+        kind=kind,
+        original_name=orig[:512],
+        stored_name=stored,
+        mime_type=getattr(file_obj, "mimetype", None),
+        size_bytes=size,
+        uploaded_by_id=uploaded_by_id,
+    )
+
+
+def project_attachment_path(att) -> str:
+    return f"project_files/{att.project_id}/{att.stored_name}"
+
+
+def delete_project_attachment(att) -> None:
+    rel = project_attachment_path(att)
+    try:
+        get_storage().delete(rel)
+    except Exception:
+        pass
+    db.session.delete(att)
+
+
 def stage_attachment_path(att) -> str:
     return f"project_stages/{att.stage_id}/{att.stored_name}"
 
@@ -2318,6 +2395,7 @@ def delete_project(project: Project) -> None:
     """
     from servicesystem.models import UserNotification
     from servicesystem.project_management.models import (
+        ProjectAttachment,
         ProjectCustomField,
         ProjectStageAttachment,
         ProjectTaskChecklistItem,
@@ -2335,6 +2413,12 @@ def delete_project(project: Project) -> None:
         sid for (sid,) in db.session.query(ProjectStage.id).filter(ProjectStage.project_id == pid).all()
     ]
     storage = get_storage()
+    for att in ProjectAttachment.query.filter_by(project_id=pid).all():
+        try:
+            storage.delete(project_attachment_path(att))
+        except Exception:
+            pass
+    ProjectAttachment.query.filter_by(project_id=pid).delete(synchronize_session=False)
     if task_ids:
         for att in ProjectTaskAttachment.query.filter(ProjectTaskAttachment.task_id.in_(task_ids)).all():
             try:

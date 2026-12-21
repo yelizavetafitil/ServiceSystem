@@ -23,6 +23,7 @@ from servicesystem.project_management.models import (
 from servicesystem.project_management.dates import parse_optional_date as _parse_form_date
 from servicesystem.project_management.services import (
     apply_fs_cascade_and_expand,
+    apply_move_keeping_workdays,
     cascade_fs_from_task,
     cascade_fs_schedule,
     clamp_task_dates,
@@ -1176,6 +1177,38 @@ def manage_edit(pid):
                     flash("Отчёт для заказчика обновлён.", "success")
                 else:
                     flash("Этап выпущен, материалы направлены куратору-заказчику.", "success")
+        elif action == "file_add":
+            from servicesystem.project_management.services import save_project_attachment
+
+            kind = (request.form.get("file_kind") or "other").strip().lower()
+            added = 0
+            for f in request.files.getlist("project_files"):
+                if f and f.filename:
+                    try:
+                        db.session.add(save_project_attachment(proj, f, current_user.id, kind=kind))
+                        added += 1
+                    except ValueError:
+                        flash(f"«{f.filename}» превышает 100 Мб и не прикреплён.", "danger")
+            if added:
+                db.session.commit()
+                flash(f"Добавлено файлов: {added}.", "success")
+            else:
+                flash("Выберите файл для загрузки.", "warning")
+            return redirect(url_for("projects.manage_edit", pid=pid) + "#project-files")
+        elif action == "file_delete":
+            from servicesystem.project_management.models import ProjectAttachment
+            from servicesystem.project_management.services import delete_project_attachment
+
+            aid = request.form.get("attachment_id", type=int)
+            att = db.session.get(ProjectAttachment, aid) if aid else None
+            if not att or att.project_id != proj.id:
+                flash("Файл не найден.", "warning")
+            else:
+                name = att.original_name
+                delete_project_attachment(att)
+                db.session.commit()
+                flash(f"Файл «{name}» удалён.", "success")
+            return redirect(url_for("projects.manage_edit", pid=pid) + "#project-files")
         elif action == "member_add":
             uid = request.form.get("member_user_id", type=int)
             user = db.session.get(User, uid) if uid else None
@@ -1279,6 +1312,17 @@ def manage_edit(pid):
     team_candidates = [
         u for u in staff if u.role in ("executor", "auditor", "admin") and u.id not in member_ids
     ]
+    from servicesystem.project_management.models import (
+        PROJECT_FILE_KIND_LABELS,
+        PROJECT_FILE_KINDS,
+        ProjectAttachment,
+    )
+
+    project_files = (
+        ProjectAttachment.query.filter_by(project_id=proj.id)
+        .order_by(ProjectAttachment.uploaded_at, ProjectAttachment.id)
+        .all()
+    )
     return render_template(
         "projects/project_edit.html",
         project=proj,
@@ -1289,6 +1333,38 @@ def manage_edit(pid):
         team_users=team_users,
         team_user_ids={u.id for u in team_users},
         team_candidates=team_candidates,
+        project_files=project_files,
+        project_file_kinds=PROJECT_FILE_KINDS,
+        project_file_kind_labels=PROJECT_FILE_KIND_LABELS,
+    )
+
+
+@bp.route("/manage/<int:pid>/files/<int:aid>")
+@login_required
+@staff_required
+def project_file(pid, aid):
+    """Скачивание документа карточки проекта."""
+    from flask import send_file
+
+    from servicesystem.project_management.models import ProjectAttachment
+    from servicesystem.project_management.services import project_attachment_path
+    from servicesystem.services.storage import get_storage
+
+    proj = db.session.get(Project, pid) or abort(404)
+    if not user_can_manage_project(current_user, proj) and not current_user.is_admin:
+        abort(403)
+    att = db.session.get(ProjectAttachment, aid) or abort(404)
+    if att.project_id != proj.id:
+        abort(404)
+    storage = get_storage()
+    rel = project_attachment_path(att)
+    if not storage.exists(rel):
+        abort(404)
+    return send_file(
+        storage.read_path(rel),
+        as_attachment=True,
+        download_name=att.original_name,
+        mimetype=att.mime_type or "application/octet-stream",
     )
 
 
@@ -1969,18 +2045,7 @@ def gantt_task_dates(tid):
     if start_d and due_d and due_d < start_d:
         start_d, due_d = due_d, start_d
     old_start = task.start_date or task.due_date
-    if start_d:
-        task.start_date = start_d
-    if due_d:
-        task.due_date = due_d
-    if task.start_date and not task.due_date:
-        task.due_date = task.start_date
-    if task.due_date and not task.start_date:
-        task.start_date = task.due_date
-    offer = workday_snap_offer(task)
-    if offer and not data.get("snap_workdays"):
-        db.session.rollback()
-        return jsonify({"error": "non_working", **offer}), 400
+    apply_move_keeping_workdays(task, start_d, due_d)
     parent = task.parent
     if parent and not dates_within_parent(task.start_date, task.due_date, parent):
         p_start, p_due = parent_date_window(parent)
@@ -1998,7 +2063,6 @@ def gantt_task_dates(tid):
     if proj_msg:
         db.session.rollback()
         return jsonify({"error": "project_window", "message": proj_msg}), 400
-    # Без автосдвига с выходных — только укладка уже проверенных дат
     clamp_task_dates(task, snap_workdays=False)
     new_start = task.start_date or task.due_date
     if old_start and new_start:

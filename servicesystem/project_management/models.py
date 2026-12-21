@@ -52,6 +52,21 @@ class Project(db.Model):
     )
     tasks = db.relationship("ProjectTask", back_populates="project", lazy="dynamic")
     members = db.relationship("ProjectMember", back_populates="project", lazy="dynamic")
+    attachments = db.relationship(
+        "ProjectAttachment",
+        back_populates="project",
+        lazy="dynamic",
+        order_by="ProjectAttachment.uploaded_at",
+    )
+
+
+PROJECT_FILE_KINDS = (
+    ("spec", "Техзадание"),
+    ("schedule", "Календарный план"),
+    ("contract", "Договор"),
+    ("other", "Прочее"),
+)
+PROJECT_FILE_KIND_LABELS = dict(PROJECT_FILE_KINDS)
 
 
 class ProjectMember(db.Model):
@@ -349,6 +364,25 @@ class ProjectTaskChecklistItem(db.Model):
 
     task = db.relationship("ProjectTask", back_populates="checklist_items")
     created_by = db.relationship("User", foreign_keys=[created_by_id])
+
+
+class ProjectAttachment(db.Model):
+    """Документы карточки проекта: ТЗ, календарный план и т.п."""
+
+    __tablename__ = "project_attachments"
+
+    id = db.Column(db.Integer, primary_key=True)
+    project_id = db.Column(db.Integer, db.ForeignKey("projects.id"), nullable=False, index=True)
+    kind = db.Column(db.String(32), nullable=False, default="other")
+    original_name = db.Column(db.String(512), nullable=False)
+    stored_name = db.Column(db.String(512), nullable=False)
+    mime_type = db.Column(db.String(128))
+    size_bytes = db.Column(db.BigInteger, default=0)
+    uploaded_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    uploaded_at = db.Column(db.DateTime(timezone=True), default=_utcnow)
+
+    project = db.relationship("Project", back_populates="attachments")
+    uploaded_by = db.relationship("User")
 
 
 class ProjectStageAttachment(db.Model):

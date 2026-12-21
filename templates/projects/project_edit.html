@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "macros/forms.html" import csrf_field %}
 {% block title %}{{ project.name }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=178">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css') }}?v=184">{% endblock %}
 {% block content %}
 <div class="container cms-page projects-cms projects-project-edit">
   <a href="{{ url_for('projects.manage_list') }}" class="back-link">← Проекты</a>
@@ -12,6 +12,7 @@
       <p class="muted projects-cms-hint">Навигация по этапам проекта</p>
       <nav class="projects-stages-nav-list">
         <a class="projects-stages-nav-link" href="#project-main" data-stage-nav="main">Карточка проекта</a>
+        <a class="projects-stages-nav-link" href="#project-files" data-stage-nav="files">Документы</a>
         <a class="projects-stages-nav-link" href="#project-team" data-stage-nav="team">Команда</a>
         {% for s in project.stages %}
         <a class="projects-stages-nav-link" href="#stage-{{ s.id }}" data-stage-nav="{{ s.id }}" data-stage-nav-label>
@@ -121,6 +122,57 @@
             {% endif %}
           </div>
         </form>
+
+        <div id="project-files" class="projects-project-files">
+          <h2 class="projects-cms-subheading">Документы проекта</h2>
+          <p class="muted projects-cms-hint">Техзадание, календарный план, договор и другие файлы (до 100 Мб).</p>
+          {% if project_files %}
+          <ul class="projects-stage-files">
+            {% for a in project_files %}
+            <li class="projects-stage-file">
+              <span>
+                <span class="projects-file-kind">{{ project_file_kind_labels.get(a.kind, a.kind) }}</span>
+                <a href="{{ url_for('projects.project_file', pid=project.id, aid=a.id) }}">{{ a.original_name }}</a>
+              </span>
+              <form method="post" class="inline-form"
+                    data-confirm="Удалить файл «{{ a.original_name }}»?"
+                    data-confirm-title="Документ проекта"
+                    data-confirm-ok="Удалить"
+                    data-confirm-danger>
+                {{ csrf_field() }}
+                <input type="hidden" name="action" value="file_delete">
+                <input type="hidden" name="attachment_id" value="{{ a.id }}">
+                <button type="submit" class="btn btn-outline btn-sm btn-danger-text">Удалить</button>
+              </form>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="muted">Документов пока нет.</p>
+          {% endif %}
+          <form method="post" enctype="multipart/form-data" class="projects-cms-inline-form">
+            {{ csrf_field() }}
+            <input type="hidden" name="action" value="file_add">
+            <div class="form-row form-row--align-end">
+              <div class="form-group">
+                <label>Тип</label>
+                <select name="file_kind" class="form-control">
+                  {% for value, label in project_file_kinds %}
+                  <option value="{{ value }}">{{ label }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Файлы</label>
+                <input type="file" name="project_files" class="form-control" multiple required>
+              </div>
+              <div class="form-group form-group--shrink">
+                <label class="projects-cms-action-label" aria-hidden="true">Добавить</label>
+                <button type="submit" class="btn btn-outline btn-sm">Добавить</button>
+              </div>
+            </div>
+          </form>
+        </div>
       </div>
 
       <div class="card projects-cms-card" id="project-team">

@@ -3549,6 +3549,22 @@ body.projects-task-editor-open {
 }
 .projects-stage-title .badge { margin-left: 8px; vertical-align: middle; }
 .projects-stage-notes { margin: 0 0 10px; line-height: 1.5; }
+.projects-project-files {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.projects-file-kind {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eef4fb;
+  color: var(--primary-dark);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
 .projects-stage-files {
   margin: 0 0 12px;
   padding: 0;
