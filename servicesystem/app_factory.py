@@ -315,27 +315,25 @@ def create_app(config_class=Config):
         return redirect(_same_origin(request.referrer, url_for("auth.login")))
 
     with app.app_context():
-        # Патчи (IF NOT EXISTS) — до create_all, чтобы не гонять SERIAL-последовательности
-        # с несколькими gunicorn-воркерами на пустой БД.
         try:
-            _apply_schema_patches()
-        except Exception:
-            app.logger.exception("schema patches failed")
-        try:
-            from servicesystem.project_management.schema import ensure_project_tables
+            from servicesystem.schema_init import run_startup_schema_serialized
 
-            ensure_project_tables()
+            run_startup_schema_serialized(_run_startup_schema)
         except Exception:
-            app.logger.exception("project schema ensure failed")
-        try:
-            _setup_audit_triggers()
-        except Exception:
-            app.logger.exception("audit triggers failed")
+            app.logger.exception("startup schema init failed")
 
     return app
 
 
-def _apply_schema_patches():
+def _run_startup_schema(conn):
+    _apply_schema_patches(conn)
+    from servicesystem.project_management.schema import ensure_project_tables
+
+    ensure_project_tables(conn)
+    _setup_audit_triggers(conn)
+
+
+def _apply_schema_patches(conn=None):
     """Add columns/tables on existing deployments without Alembic."""
     patches = [
         "ALTER TABLE contracts ADD COLUMN IF NOT EXISTS master_key_expires_at DATE",
@@ -401,35 +399,57 @@ def _apply_schema_patches():
     ]
     for sql in patches:
         try:
-            db.session.execute(text(sql))
+            if conn is not None:
+                conn.execute(text(sql))
+            else:
+                db.session.execute(text(sql))
         except Exception:
-            db.session.rollback()
-    db.session.commit()
+            if conn is not None:
+                conn.rollback()
+            else:
+                db.session.rollback()
+    if conn is not None:
+        conn.commit()
+    else:
+        db.session.commit()
 
 
-def _setup_audit_triggers():
+def _setup_audit_triggers(conn=None):
     """Prevent UPDATE/DELETE on immutable audit tables via DB triggers."""
-    try:
-        db.session.execute(text("""
+    ddl = (
+        """
             CREATE OR REPLACE FUNCTION prevent_audit_modification()
             RETURNS TRIGGER AS $$
             BEGIN
                 RAISE EXCEPTION 'Audit records are immutable';
             END;
             $$ LANGUAGE plpgsql;
-        """))
-        db.session.execute(text("""
+        """,
+        """
             DROP TRIGGER IF EXISTS trg_immutable_audit_logs ON audit_logs;
             CREATE TRIGGER trg_immutable_audit_logs
             BEFORE UPDATE OR DELETE ON audit_logs
             FOR EACH ROW EXECUTE FUNCTION prevent_audit_modification();
-        """))
-        db.session.execute(text("""
+        """,
+        """
             DROP TRIGGER IF EXISTS trg_immutable_ticket_history ON ticket_history;
             CREATE TRIGGER trg_immutable_ticket_history
             BEFORE UPDATE OR DELETE ON ticket_history
             FOR EACH ROW EXECUTE FUNCTION prevent_audit_modification();
-        """))
-        db.session.commit()
+        """,
+    )
+    try:
+        for sql in ddl:
+            if conn is not None:
+                conn.execute(text(sql))
+            else:
+                db.session.execute(text(sql))
+        if conn is not None:
+            conn.commit()
+        else:
+            db.session.commit()
     except Exception:
-        db.session.rollback()
+        if conn is not None:
+            conn.rollback()
+        else:
+            db.session.rollback()

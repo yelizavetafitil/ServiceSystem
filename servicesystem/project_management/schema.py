@@ -106,6 +106,8 @@ def _is_schema_race_error(exc: BaseException) -> bool:
     msg = str(exc).lower()
     if "pg_type_typname_nsp_index" in msg:
         return True
+    if "tuple concurrently updated" in msg:
+        return True
     if "duplicate key value violates unique constraint" in msg and "already exists" in msg:
         return True
     for attr in ("__cause__", "orig", "__context__"):
@@ -115,29 +117,48 @@ def _is_schema_race_error(exc: BaseException) -> bool:
     return False
 
 
-def safe_create_all() -> None:
+def _execute_sql(sql: str, conn=None) -> None:
+    if conn is not None:
+        conn.execute(text(sql))
+        return
+    try:
+        db.session.execute(text(sql))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+
+def safe_create_all(conn=None) -> None:
     """create_all без падения при гонке нескольких воркеров."""
     try:
-        db.create_all()
+        if conn is not None:
+            db.metadata.create_all(bind=conn)
+            conn.commit()
+        else:
+            db.create_all()
     except Exception as exc:
-        db.session.rollback()
+        if conn is not None:
+            conn.rollback()
+        else:
+            db.session.rollback()
         if _is_schema_race_error(exc):
             return
         raise
 
 
-def apply_project_schema_patches() -> None:
+def apply_project_schema_patches(conn=None) -> None:
     for sql in PROJECT_SCHEMA_PATCHES + PROJECT_SCHEMA_DDL:
         try:
-            db.session.execute(text(sql))
-            db.session.commit()
+            _execute_sql(sql, conn)
+            if conn is not None:
+                conn.commit()
         except Exception:
-            db.session.rollback()
+            if conn is not None:
+                conn.rollback()
+            else:
+                db.session.rollback()
     # Старые задачи: заполнить gantt_sort по id внутри проекта (стабильный порядок создания)
-    try:
-        db.session.execute(
-            text(
-                """
+    gantt_sql = """
                 UPDATE project_tasks t
                 SET gantt_sort = s.rn
                 FROM (
@@ -147,15 +168,22 @@ def apply_project_schema_patches() -> None:
                 WHERE t.id = s.id
                   AND (t.gantt_sort IS NULL OR t.gantt_sort = 0)
                 """
-            )
-        )
-        db.session.commit()
+    try:
+        if conn is not None:
+            conn.execute(text(gantt_sql))
+            conn.commit()
+        else:
+            db.session.execute(text(gantt_sql))
+            db.session.commit()
     except Exception:
-        db.session.rollback()
+        if conn is not None:
+            conn.rollback()
+        else:
+            db.session.rollback()
 
 
-def ensure_project_tables() -> None:
+def ensure_project_tables(conn=None) -> None:
     import servicesystem.project_management.models  # noqa: F401
 
-    apply_project_schema_patches()
-    safe_create_all()
+    apply_project_schema_patches(conn)
+    safe_create_all(conn)
