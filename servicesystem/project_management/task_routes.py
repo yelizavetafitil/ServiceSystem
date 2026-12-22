@@ -599,9 +599,9 @@ def task_file_delete(tid, aid):
 @bp.route("/tasks/<int:tid>/files/<int:aid>/verify", methods=["POST"])
 @login_required
 def task_file_verify(tid, aid):
-    if not (current_user.is_auditor or current_user.is_admin):
-        abort(403)
     task = db.session.get(ProjectTask, tid) or abort(404)
+    if not user_can_edit_task_plan(current_user, task):
+        abort(403)
     att = db.session.get(ProjectTaskAttachment, aid) or abort(404)
     if att.task_id != task.id:
         abort(404)

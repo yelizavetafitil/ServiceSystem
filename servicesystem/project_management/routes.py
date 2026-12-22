@@ -5,7 +5,7 @@ import calendar
 from datetime import date, timedelta
 
 from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, session, url_for
-from sqlalchemy import or_
+from sqlalchemy import or_, text
 from flask_login import current_user, login_required
 
 from servicesystem.decorators import staff_required
@@ -81,6 +81,8 @@ from servicesystem.project_management.services import (
     user_can_reschedule_gantt,
     user_can_view_custom_field,
     user_can_view_gantt,
+    user_is_project_gip,
+    gip_project_ids_query,
     user_can_view_others_time_logs,
     user_can_view_status_journal,
     user_can_view_task,
@@ -102,7 +104,7 @@ _ARM_VIEWS = ("kanban", "week", "calendar", "gantt")
 
 
 def _default_arm_view() -> str:
-    """Админ/аудитор (ГИП) — Гант; исполнители — канбан."""
+    """ГИП хотя бы одного проекта — Гант по умолчанию; остальные — канбан."""
     return "gantt" if user_can_view_gantt(current_user) else "kanban"
 
 KANBAN_LABELS = {
@@ -319,8 +321,19 @@ def arm():
         view = "kanban"
     # Гант — только ГИП; неделя/календарь — всем сотрудникам (в т.ч. исполнителям)
     if view == "gantt" and not user_can_view_gantt(current_user):
-        flash("Диаграмма Ганта доступна только ГИП.", "warning")
+        flash("Диаграмма Ганта доступна только ГИПу проекта.", "warning")
         return redirect(url_for("projects.arm", view="kanban", project=request.args.get("project")))
+    if view == "gantt" and not current_user.is_admin:
+        requested_pid = request.args.get("project", type=int)
+        if requested_pid:
+            with db.engine.connect() as conn:
+                gip_uid = conn.execute(
+                    text("SELECT curator_auditor_id FROM projects WHERE id = :pid"),
+                    {"pid": requested_pid},
+                ).scalar()
+            if gip_uid != current_user.id:
+                flash("Диаграмма Ганта доступна только ГИПу этого проекта.", "warning")
+                return redirect(url_for("projects.arm", view="kanban"))
     if view in ("week", "calendar") and not user_can_view_week_calendar(current_user):
         flash("Календарь и неделя доступны сотрудникам.", "warning")
         return redirect(url_for("projects.arm", view="kanban", project=request.args.get("project")))
@@ -342,7 +355,19 @@ def arm():
             db.session.rollback()
             current_app.logger.exception("rollover_overdue_tasks failed")
     projects = _projects_visible()
+    if view == "gantt" and not current_user.is_admin:
+        gip_ids = {row[0] for row in gip_project_ids_query(current_user).all()}
+        projects = [p for p in projects if p.id in gip_ids]
     project_id = _arm_filter_project(projects)
+    if view == "gantt" and not current_user.is_admin:
+        if project_id:
+            proj_for_gantt = next((p for p in projects if p.id == project_id), None)
+            if not proj_for_gantt or not user_can_view_gantt(current_user, proj_for_gantt):
+                flash("Диаграмма Ганта доступна только ГИПу этого проекта.", "warning")
+                return redirect(url_for("projects.arm", view="kanban"))
+        elif not projects:
+            flash("У вас нет проектов, где вы назначены ГИПом.", "warning")
+            return redirect(url_for("projects.arm", view="kanban"))
     _remember_arm_back(view, project_id)
     gantt_scale = _arm_filter_choice(
         "scale",
@@ -372,12 +397,24 @@ def arm():
     if cal_mode == "team":
         cal_mode = "month"
     filter_assignee = _arm_filter_assignee()
-    can_view_team_load = user_can_view_others_time_logs(current_user)
+    gantt_proj = next((p for p in projects if p.id == project_id), None) if project_id else None
+    can_view_team_load = user_can_view_others_time_logs(current_user, gantt_proj)
     # Исполнитель видит только свою загрузку и свой календарь — без чужих чипов/фильтра.
     if view == "calendar" and not can_view_team_load:
         filter_assignee = current_user.id
     include_done = view in ("kanban", "gantt")
-    if current_user.is_admin or current_user.is_auditor:
+    if view == "gantt":
+        if current_user.is_admin:
+            tasks_q = ProjectTask.query
+        else:
+            tasks_q = ProjectTask.query.filter(
+                ProjectTask.project_id.in_(gip_project_ids_query(current_user))
+            )
+        if project_id:
+            tasks_q = tasks_q.filter_by(project_id=project_id)
+        if not include_done:
+            tasks_q = tasks_q.filter(ProjectTask.kanban_status != "done")
+    elif current_user.is_admin or current_user.is_auditor:
         tasks_q = ProjectTask.query
         if current_user.is_auditor:
             tasks_q = tasks_q.filter(
@@ -430,6 +467,8 @@ def arm():
         gantt_group=gantt_group,
         gantt_show_subtasks=gantt_show_subtasks,
         cal_mode=cal_mode,
+        can_view_gantt_tab=user_can_view_gantt(current_user),
+        can_plan_gantt=user_can_edit_task_plan(current_user, None),
         archive_pending_count=(
             _archive_pending_count(project_id)
             if (current_user.is_admin or current_user.is_auditor)
@@ -547,7 +586,11 @@ def arm():
         **ctx,
         **gantt,
         gantt_stages=gantt_stages,
-        gantt_can_edit=bool(current_user.is_admin or current_user.is_auditor),
+        gantt_can_edit=bool(
+            current_user.is_admin
+            or (gantt_proj and user_is_project_gip(current_user, gantt_proj))
+            or (not project_id and user_can_edit_task_plan(current_user, None))
+        ),
     )
 
 
@@ -561,6 +604,7 @@ def _archive_pending_count(project_id: int | None) -> int:
 
 def _projects_visible():
     q = Project.query.filter_by(is_active=True, is_template=False, is_archived=False)
+    gip_ids = gip_project_ids_query(current_user)
     if current_user.is_admin:
         return q.order_by(Project.name).all()
     if current_user.is_auditor:
@@ -569,7 +613,13 @@ def _projects_visible():
         return q.filter_by(customer_curator_id=current_user.id).order_by(Project.name).all()
     if current_user.is_executor:
         ids = db.session.query(ProjectMember.project_id).filter_by(user_id=current_user.id)
-        return q.filter(or_(Project.id.in_(ids), Project.is_support_project.is_(True))).order_by(Project.name).all()
+        return q.filter(
+            or_(
+                Project.id.in_(ids),
+                Project.id.in_(gip_ids),
+                Project.is_support_project.is_(True),
+            )
+        ).order_by(Project.name).all()
     return []
 
 
@@ -955,7 +1005,10 @@ def manage_new():
         abort(403)
     contracts = Contract.query.order_by(Contract.number).all()
     organizations = Organization.query.order_by(Organization.name).all()
-    auditors = User.query.filter_by(role="auditor", is_active=True).all()
+    gip_candidates = User.query.filter(
+        User.role.in_(("auditor", "executor", "admin")),
+        User.is_active.is_(True),
+    ).order_by(User.full_name).all()
     executors = User.query.filter(
         User.role.in_(("executor", "admin")), User.is_active.is_(True)
     ).order_by(User.full_name).all()
@@ -1036,7 +1089,7 @@ def manage_new():
         project=None,
         contracts=contracts,
         organizations=organizations,
-        auditors=auditors,
+        gip_candidates=gip_candidates,
         executors=executors,
         customers=customers,
         templates=templates,
@@ -1468,9 +1521,11 @@ def task_new():
         project_id = request.form.get("project_id", type=int)
         if parent_task:
             project_id = parent_task.project_id
-        if current_user.is_auditor and project_id:
+        if not parent_task and project_id:
             target = db.session.get(Project, project_id)
-            if not user_on_project(current_user, target):
+            if not target or not (
+                current_user.is_admin or user_is_project_gip(current_user, target)
+            ):
                 abort(403)
         stage_id = request.form.get("stage_id", type=int) or None
         if parent_task and not stage_id:
@@ -1805,6 +1860,11 @@ def task_new():
         }
     date_min, date_max = effective_date_window(parent=parent_task, project=proj_for_form)
     preset_pred_id = request.args.get("pred", type=int)
+    plan_proj = parent_task.project if parent_task else proj_for_form
+    can_plan_task = bool(
+        current_user.is_admin
+        or (plan_proj and user_is_project_gip(current_user, plan_proj))
+    )
     return render_template(
         "projects/task_form.html",
         task=None,
@@ -1828,6 +1888,7 @@ def task_new():
         proj_for_form=proj_for_form,
         arm_view=arm_view,
         arm_back_url=_arm_back_url(project_id=preset_project_id or (parent_task.project_id if parent_task else None)),
+        can_plan_task=can_plan_task,
         **projects_ui_context(),
     )
 
@@ -2099,9 +2160,7 @@ def gantt_task_panel(tid):
     """Быстрое редактирование задачи с Ганта (сроки, этап, статус)."""
     _staff_or_curator()
     task = db.session.get(ProjectTask, tid) or abort(404)
-    if not (current_user.is_admin or current_user.is_auditor):
-        abort(403)
-    if current_user.is_auditor and not user_on_project(current_user, task.project):
+    if not user_can_edit_task_plan(current_user, task):
         abort(403)
     data = request.get_json(silent=True) or {}
     start_s = (data.get("start_date") or "").strip()
@@ -3291,7 +3350,7 @@ def _gantt_build_bars(
                 "blocks": blocks.get(t.id, []),
                 "related_with": related_with.get(t.id, []),
                 "can_drag": user_can_reschedule_gantt(user, t) if user else False,
-                "can_edit_panel": bool(user and (user.is_admin or user.is_auditor)),
+                "can_edit_panel": user_can_edit_task_plan(user, t) if user else False,
                 "open_as_ticket": task_opens_as_ticket(t),
                 "ticket_id": t.ticket_id,
                 "stage_id": t.stage_id,
@@ -3441,7 +3500,7 @@ def _gantt_layout(
                 "status_label": KANBAN_LABELS.get(t.kanban_status, t.kanban_status),
                 "open_as_ticket": task_opens_as_ticket(t),
                 "ticket_id": t.ticket_id,
-                "can_edit_panel": bool(user and (user.is_admin or user.is_auditor)),
+                "can_edit_panel": user_can_edit_task_plan(user, t) if user else False,
                 "can_drag": False,
             }
         )

@@ -5,8 +5,8 @@
     {% endif %}
     <div class="projects-arm-views">
       <div class="projects-view-tabs" role="tablist">
-        {% if current_user.is_admin or current_user.is_auditor %}
-        <a class="projects-view-tab{% if view == 'gantt' %} is-active{% endif %}" href="{{ url_for('projects.arm', view='gantt', project=filter_project) }}" title="Диаграмма Ганта">Гант</a>
+        {% if can_view_gantt_tab|default(false) %}
+        <a class="projects-view-tab{% if view == 'gantt' %} is-active{% endif %}" href="{{ url_for('projects.arm', view='gantt', project=filter_project) }}" title="Диаграмма Ганта (только ГИП проекта)">Гант</a>
         {% endif %}
         <a class="projects-view-tab{% if view == 'kanban' %} is-active{% endif %}" href="{{ url_for('projects.arm', view='kanban', project=filter_project) }}">Канбан</a>
         {% if current_user.is_admin or current_user.is_auditor or current_user.is_executor %}
@@ -146,6 +146,8 @@
        class="btn btn-sm{% if archive_pending_count|default(0) %} btn-primary{% else %} btn-outline{% endif %}"
        title="Архив задач и приёмка этапов">Архив{% if archive_pending_count|default(0) %} · {{ archive_pending_count }}{% endif %}</a>
     <a href="{{ url_for('projects.manage_list') }}" class="btn btn-outline btn-sm">Управление проектами</a>
+    {% endif %}
+    {% if can_plan_gantt|default(false) %}
     {% if view == 'gantt' and filter_project %}
     <a href="{{ url_for('projects.task_new', project=filter_project, arm_view='gantt') }}"
        class="btn btn-primary btn-sm"

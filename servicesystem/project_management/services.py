@@ -260,9 +260,26 @@ def task_opens_as_ticket(task: ProjectTask) -> bool:
     return bool(task.ticket_id and task.ticket)
 
 
-def user_can_view_gantt(user: User) -> bool:
-    """Диаграмма Ганта — только ГИП (auditor) и admin."""
-    return bool(user and (user.is_admin or user.is_auditor))
+def user_is_project_gip(user: User, project: Project | None) -> bool:
+    """ГИП проекта (поле curator_auditor_id); в портале может быть auditor или executor."""
+    if not user or not project:
+        return False
+    return project.curator_auditor_id == user.id
+
+
+def gip_project_ids_query(user: User):
+    return db.session.query(Project.id).filter(Project.curator_auditor_id == user.id)
+
+
+def user_can_view_gantt(user: User, project: Project | None = None) -> bool:
+    """Гант — админ или ГИП конкретного проекта (или хотя бы одного, если project не задан)."""
+    if not user:
+        return False
+    if user.is_admin:
+        return True
+    if project is not None:
+        return user_is_project_gip(user, project)
+    return gip_project_ids_query(user).first() is not None
 
 
 def user_can_view_week_calendar(user: User) -> bool:
@@ -271,12 +288,12 @@ def user_can_view_week_calendar(user: User) -> bool:
 
 
 def user_can_reschedule_gantt(user: User, task: ProjectTask | None = None) -> bool:
-    """Сроки на Ганте двигают только admin и аудитор своего проекта."""
-    if not user_can_view_gantt(user):
+    """Сроки на Ганте — админ или ГИП проекта задачи."""
+    if not user or task is None:
         return False
-    if user.is_admin or task is None:
+    if user.is_admin:
         return True
-    return user_on_project(user, task.project)
+    return user_is_project_gip(user, task.project)
 
 
 def update_customer_curator_window(project: Project) -> None:
@@ -1578,7 +1595,7 @@ def list_task_attachments(task_id: int) -> list[ProjectTaskAttachment]:
 def user_can_delete_task_attachment(user: User, task: ProjectTask, att: ProjectTaskAttachment) -> bool:
     if not user_can_view_task(user, task):
         return False
-    if user.is_admin or user.is_auditor:
+    if user.is_admin or user_can_edit_task_plan(user, task):
         return True
     if att.verified_at:
         return False
@@ -1639,9 +1656,9 @@ def delete_stage_attachment(att) -> None:
 
 
 def user_can_create_task(user: User, *, parent_id: int | None) -> bool:
-    """ТЗ 1.5–1.6: верхний уровень — только аудитор; исполнитель — подзадачи."""
+    """ТЗ 1.5–1.6: верхний уровень — админ или ГИП проекта; подзадачи — по праву на родителя."""
     if not parent_id:
-        return user.is_admin or user.is_auditor
+        return user.is_admin or user_can_edit_task_plan(user, None)
     parent = db.session.get(ProjectTask, parent_id)
     if not parent:
         return False
@@ -2294,18 +2311,18 @@ def _clone_task_tree(
 def user_can_manage_project(user: User, project: Project) -> bool:
     if user.is_admin:
         return True
-    if user.is_auditor and project.curator_auditor_id == user.id:
-        return True
-    return False
+    return user_is_project_gip(user, project)
 
 
 def user_can_delete_project(user: User, project: Project | None = None) -> bool:
-    """Удаление — админ любого проекта, аудитор только своего. Шаблоны — любой аудитор."""
-    if not user or not (user.is_admin or user.is_auditor):
+    """Удаление — админ; ГИП своего проекта. Шаблоны — админ или любой auditor (legacy)."""
+    if not user:
         return False
-    if user.is_admin or project is None or project.is_template:
+    if user.is_admin or project is None:
         return True
-    return user_on_project(user, project)
+    if project.is_template:
+        return user.is_admin or user.is_auditor
+    return user_is_project_gip(user, project)
 
 
 def count_task_links(task: ProjectTask) -> int:
@@ -2513,20 +2530,14 @@ def user_can_edit_task(user: User, task: ProjectTask) -> bool:
 
 
 def user_can_edit_task_plan(user: User, task: ProjectTask | None = None) -> bool:
-    """Планирование задачи (сроки, этап, исполнитель, иерархия, описание, соисполнители) — ГИП/админ.
-
-    Исполнитель: отчёт, чек-лист, файлы, комментарии, время; статусы по workflow.
-    Аудитор планирует только задачи своих проектов.
-    """
+    """Планирование (сроки, этап, исполнитель, иерархия и т.д.) — админ или ГИП проекта."""
     if not user:
         return False
     if user.is_admin:
         return True
-    if not user.is_auditor:
-        return False
     if task is None:
-        return True
-    return user_on_project(user, task.project)
+        return gip_project_ids_query(user).first() is not None
+    return user_is_project_gip(user, task.project)
 
 
 def user_can_manage_task_links(user: User, task: ProjectTask | None = None) -> bool:
@@ -2535,8 +2546,8 @@ def user_can_manage_task_links(user: User, task: ProjectTask | None = None) -> b
 
 
 def user_can_view_status_journal(user: User) -> bool:
-    """Журнал статусов — только ГИП и админы."""
-    return bool(user and (user.is_admin or user.is_auditor))
+    """Журнал статусов — админ или ГИП хотя бы одного проекта."""
+    return bool(user and (user.is_admin or user_can_edit_task_plan(user, None)))
 
 
 def user_can_link_project_tasks(
@@ -2551,12 +2562,14 @@ def user_can_link_project_tasks(
 
 
 def user_can_delete_task(user: User, task: ProjectTask | None = None) -> bool:
-    """Удаление из БД — админ и ГИП своего проекта. Исполнитель — статус Отклонено/Архив."""
-    if not user or not (user.is_admin or user.is_auditor):
+    """Удаление из БД — админ и ГИП проекта. Исполнитель — статус Отклонено/Архив."""
+    if not user:
         return False
-    if user.is_admin or task is None:
+    if user.is_admin:
         return True
-    return user_on_project(user, task.project)
+    if task is None:
+        return user_can_edit_task_plan(user, None)
+    return user_is_project_gip(user, task.project)
 
 
 def user_can_manage_collaborators(user: User, task: ProjectTask) -> bool:
@@ -2564,9 +2577,15 @@ def user_can_manage_collaborators(user: User, task: ProjectTask) -> bool:
     return user_can_edit_task_plan(user, task)
 
 
-def user_can_view_others_time_logs(user: User) -> bool:
-    """Чужие тайм-логи видят только ГИП/админ; исполнитель — только свои."""
-    return bool(user and (user.is_admin or user.is_auditor))
+def user_can_view_others_time_logs(user: User, project: Project | None = None) -> bool:
+    """Чужие тайм-логи — админ или ГИП проекта (или любого, если project не задан)."""
+    if not user:
+        return False
+    if user.is_admin:
+        return True
+    if project is not None:
+        return user_is_project_gip(user, project)
+    return gip_project_ids_query(user).first() is not None
 
 
 def user_can_view_task(user: User, task: ProjectTask) -> bool:

@@ -144,7 +144,7 @@
 
       <div class="form-group"><label>ГИП</label>
 
-        <select name="curator_auditor_id" class="form-control">{% for u in auditors %}<option value="{{ u.id }}">{{ u.full_name }}</option>{% endfor %}</select>
+        <select name="curator_auditor_id" class="form-control">{% for u in gip_candidates %}<option value="{{ u.id }}">{{ u.full_name }}</option>{% endfor %}</select>
 
       </div>
 

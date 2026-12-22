@@ -22,15 +22,15 @@
   {% endif %}
   {% set nav_project = preset_project_id or (parent_task.project_id if parent_task else none) %}
   <nav class="projects-task-create-views" aria-label="Переход к доскам проекта">
-    {% if current_user.is_admin or current_user.is_auditor %}
+    {% if can_plan_task|default(false) %}
     <a id="task-nav-gantt" class="projects-task-nav-link" href="{{ url_for('projects.arm', view='gantt', project=nav_project) }}">Гант</a>
     {% endif %}
     <a id="task-nav-kanban" class="projects-task-nav-link" href="{{ url_for('projects.arm', view='kanban', project=nav_project) }}">Канбан</a>
   </nav>
   </div>
 
-  <div class="projects-task-create-layout{% if not (current_user.is_admin or current_user.is_auditor) %} projects-task-create-layout--solo{% endif %}">
-    {% if current_user.is_admin or current_user.is_auditor %}
+  <div class="projects-task-create-layout{% if not (can_plan_task|default(false)) %} projects-task-create-layout--solo{% endif %}">
+    {% if can_plan_task|default(false) %}
     <aside class="card projects-cms-card projects-task-tree-panel" aria-label="Иерархия проекта">
       <h2 class="projects-task-tree-heading">Структура проекта</h2>
       <div id="task-project-tree" class="projects-task-tree"

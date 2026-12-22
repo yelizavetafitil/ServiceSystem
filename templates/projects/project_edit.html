@@ -74,10 +74,10 @@
             </div>
           </div>
           <div class="form-group">
-            <label>ГИП (аудитор)</label>
+            <label>ГИП проекта</label>
             <select name="curator_auditor_id" class="form-control">
-              {% for u in staff if u.is_auditor %}
-              <option value="{{ u.id }}" {% if project.curator_auditor_id == u.id %}selected{% endif %}>{{ u.full_name }}</option>
+              {% for u in staff if u.role in ('auditor', 'executor', 'admin') %}
+              <option value="{{ u.id }}" {% if project.curator_auditor_id == u.id %}selected{% endif %}>{{ u.full_name }}{% if u.is_executor and not u.is_admin %} — исполнитель{% elif u.is_auditor %} — аудитор{% endif %}</option>
               {% endfor %}
             </select>
           </div>
@@ -181,7 +181,7 @@
         <ul class="projects-cms-list">
           {% for m in members %}
           <li class="projects-team-row">
-            <span>{{ m.user.full_name }}{% if m.user.is_auditor %} <span class="muted">· ГИП</span>{% elif m.user.is_admin %} <span class="muted">· администратор</span>{% elif m.user.position %} <span class="muted">· {{ m.user.position }}</span>{% endif %}</span>
+            <span>{{ m.user.full_name }}{% if project.curator_auditor_id == m.user.id %} <span class="muted">· ГИП проекта</span>{% elif m.user.is_admin %} <span class="muted">· администратор</span>{% elif m.user.position %} <span class="muted">· {{ m.user.position }}</span>{% endif %}</span>
             <form method="post" class="inline-form"
                   data-confirm="Убрать {{ m.user.full_name }} из команды проекта?"
                   data-confirm-title="Участник команды"

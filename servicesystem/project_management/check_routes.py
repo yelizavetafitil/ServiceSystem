@@ -23,6 +23,7 @@ def _login(client, email: str):
     user = User.query.filter_by(email=email).first()
     assert user, email
     with client.session_transaction() as sess:
+        sess.clear()
         sess["_user_id"] = str(user.id)
         sess["_fresh"] = True
     return user
@@ -189,10 +190,20 @@ def main() -> int:
         auditor = User.query.filter_by(email="auditor@belnipi.by").first()
         assert auditor
         executor = User.query.filter_by(email="executor@belnipi.by").first()
-        if executor and user_can_reschedule_gantt(executor):
-            errors.append("executor must not reschedule gantt")
-        if not user_can_reschedule_gantt(auditor):
-            errors.append("auditor must be able to reschedule gantt")
+        sample_task = ProjectTask.query.filter(ProjectTask.project_id.isnot(None)).first()
+        if executor and sample_task and user_can_reschedule_gantt(executor, sample_task):
+            if not (
+                sample_task.project
+                and sample_task.project.curator_auditor_id == executor.id
+            ):
+                errors.append("executor must not reschedule gantt unless project GIP")
+        if (
+            sample_task
+            and sample_task.project
+            and sample_task.project.curator_auditor_id == auditor.id
+            and not user_can_reschedule_gantt(auditor, sample_task)
+        ):
+            errors.append("project GIP must be able to reschedule gantt")
 
         _login(client, auditor.email)
         errors.extend(_smoke_create_project_and_task(client, auditor))
@@ -214,6 +225,8 @@ def main() -> int:
                     continue
                 elif r.status_code >= 400 and not (r.status_code == 403 and "manage" in path):
                     if r.status_code == 404 and "/tasks/" in path:
+                        continue
+                    if r.status_code == 403 and "/tasks/" in path:
                         continue
                     errors.append(f"{role} {path} -> {r.status_code}")
 
