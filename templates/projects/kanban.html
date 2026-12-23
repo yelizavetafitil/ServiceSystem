@@ -105,7 +105,7 @@
           {% endif %}
           {% endif %}
           {% if t.stage %}<p class="projects-kanban-meta">{{ t.stage.title }}</p>{% endif %}
-          {% if t.due_date %}<p class="projects-kanban-due">до {{ t.due_date.strftime('%d.%m.%Y') }}{% if t.overdue_days %} · +{{ t.overdue_days }} д.{% endif %}</p>{% endif %}
+          {% if t.due_date %}<p class="projects-kanban-due">до {{ t.due_date.strftime('%d.%m.%Y') }}{% set _od = task_overdue_days_visible(t) %}{% if _od %} · +{{ _od }} д.{% endif %}</p>{% endif %}
           {% if t.ticket and t.ticket.resolution_deadline %}
           <p class="projects-sla-countdown" data-deadline="{{ t.ticket.resolution_deadline.isoformat() }}">Срок: …</p>
           {% elif t.ticket_id and t.priority >= 3 %}<span class="projects-kanban-badge">Срочно</span>{% endif %}

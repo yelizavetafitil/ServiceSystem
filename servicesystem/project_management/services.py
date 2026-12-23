@@ -1284,6 +1284,8 @@ def shift_task_dates(task: ProjectTask, delta_days: int) -> bool:
         changed = True
     if task.start_date and task.due_date and task.due_date < task.start_date:
         task.start_date, task.due_date = task.due_date, task.start_date
+    if changed:
+        sync_task_overdue_days(task)
     return changed
 
 
@@ -2144,6 +2146,36 @@ def build_tasks_wbs_map(
     return out
 
 
+_ACTIVE_OVERDUE_STATUSES = ("todo", "in_progress", "review")
+
+
+def sync_task_overdue_days(task: ProjectTask, *, today: date | None = None) -> bool:
+    """Сбросить счётчик просрочки, если дедлайн не просрочен или задача закрыта."""
+    today = today or date.today()
+    still_overdue = (
+        task.kanban_status in _ACTIVE_OVERDUE_STATUSES
+        and task.due_date is not None
+        and task.due_date < today
+    )
+    if still_overdue:
+        return False
+    prev = task.overdue_days or 0
+    if prev:
+        task.overdue_days = 0
+        return True
+    return False
+
+
+def task_overdue_days_visible(task: ProjectTask, *, today: date | None = None) -> int:
+    """Просрочка для UI: только при due_date строго раньше сегодня."""
+    today = today or date.today()
+    if task.kanban_status not in _ACTIVE_OVERDUE_STATUSES:
+        return 0
+    if not task.due_date or task.due_date >= today:
+        return 0
+    return task.overdue_days or 0
+
+
 def rollover_overdue_tasks(*, today: date | None = None) -> int:
     """ТЗ 4.1: перенос просроченных на следующий день + счётчик."""
     from servicesystem.project_management.work_calendar import snap_to_workday
@@ -2153,7 +2185,7 @@ def rollover_overdue_tasks(*, today: date | None = None) -> int:
     q = ProjectTask.query.filter(
         ProjectTask.due_date.isnot(None),
         ProjectTask.due_date < today,
-        ProjectTask.kanban_status.in_(("todo", "in_progress", "review")),
+        ProjectTask.kanban_status.in_(_ACTIVE_OVERDUE_STATUSES),
     )
     for task in q:
         task.overdue_days = (task.overdue_days or 0) + 1

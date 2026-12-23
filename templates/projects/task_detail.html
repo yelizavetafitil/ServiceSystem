@@ -366,7 +366,8 @@
 
     {% if task.ticket %}<p>Заявка: <a href="{{ url_for('tickets.detail', tid=task.ticket_id) }}">{{ task.ticket.number }}</a></p>{% endif %}
 
-    {% if task.overdue_days %}<p class="projects-overdue">Просрочка: {{ task.overdue_days }} д.</p>{% endif %}
+    {% set _overdue = task_overdue_days_visible(task) %}
+    {% if _overdue %}<p class="projects-overdue">Просрочка: {{ _overdue }} д.</p>{% endif %}
 
   </div>
     {% if not can_plan_user %}

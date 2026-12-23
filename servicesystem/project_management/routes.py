@@ -162,11 +162,14 @@ PRIORITY_LABELS = {
 
 def projects_ui_context() -> dict:
     """Подписи для шаблонов projects/* (и app.context_processor)."""
+    from servicesystem.project_management.services import task_overdue_days_visible
+
     return {
         "project_link_labels": PROJECT_LINK_LABELS,
         "project_field_type_labels": PROJECT_FIELD_TYPE_LABELS,
         "project_visibility_labels": PROJECT_VISIBILITY_LABELS,
         "project_priority_labels": PRIORITY_LABELS,
+        "task_overdue_days_visible": task_overdue_days_visible,
     }
 
 
@@ -1937,6 +1940,10 @@ def task_detail(tid):
     task = db.session.get(ProjectTask, tid) or abort(404)
     if not user_can_view_task(current_user, task):
         abort(403)
+    from servicesystem.project_management.services import sync_task_overdue_days
+
+    if sync_task_overdue_days(task):
+        db.session.commit()
     if task_opens_as_ticket(task) and task.ticket_id:
         return redirect(url_for("tickets.detail", tid=task.ticket_id))
     arm_view = _arm_view_from_request()
@@ -2159,6 +2166,9 @@ def gantt_task_dates(tid):
         db.session.rollback()
         return jsonify({"error": "project_window", "message": proj_msg}), 400
     clamp_task_dates(task, snap_workdays=False)
+    from servicesystem.project_management.services import sync_task_overdue_days
+
+    sync_task_overdue_days(task)
     new_start = task.start_date or task.due_date
     if old_start and new_start:
         delta = (new_start - old_start).days
@@ -2233,6 +2243,9 @@ def gantt_task_panel(tid):
             db.session.rollback()
             return jsonify({"error": "project_window", "message": proj_msg}), 400
         clamp_task_dates(task, snap_workdays=False)
+        from servicesystem.project_management.services import sync_task_overdue_days
+
+        sync_task_overdue_days(task)
         new_start = task.start_date or task.due_date
         if old_start and new_start:
             delta = (new_start - old_start).days

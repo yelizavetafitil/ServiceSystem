@@ -468,6 +468,7 @@ def task_update(tid):
             parent_date_window,
             project_dates_violation_message,
             shift_task_subtree,
+            sync_task_overdue_days,
         )
 
         if task.parent_id:
@@ -492,6 +493,7 @@ def task_update(tid):
             flash(nw, "warning")
             return redirect(url_for("projects.task_detail", tid=tid))
         clamp_task_dates(task)
+        sync_task_overdue_days(task)
         new_start = task.start_date or task.due_date
         if old_start and new_start:
             delta = (new_start - old_start).days
@@ -558,6 +560,9 @@ def task_update(tid):
         from servicesystem.services.inapp_notify import notify_task_assignee
 
         notify_task_assignee(task, actor_id=current_user.id, reason="assigned")
+    from servicesystem.project_management.services import sync_task_overdue_days
+
+    sync_task_overdue_days(task)
     db.session.commit()
     from servicesystem.project_management.caldav_sync import try_push_task_to_caldav
 
@@ -692,8 +697,9 @@ def api_task_dates(tid):
         task.start_date = parse_optional_date(data["start_date"])
     if data.get("due_date"):
         task.due_date = parse_optional_date(data["due_date"])
-    from servicesystem.project_management.services import non_working_dates_message
+    from servicesystem.project_management.services import non_working_dates_message, sync_task_overdue_days
 
+    sync_task_overdue_days(task)
     nw = non_working_dates_message(task.start_date, task.due_date, task.project)
     if nw:
         db.session.rollback()
