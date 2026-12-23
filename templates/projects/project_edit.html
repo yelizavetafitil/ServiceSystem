@@ -75,9 +75,15 @@
           </div>
           <div class="form-group">
             <label>ГИП проекта</label>
-            <select name="curator_auditor_id" class="form-control">
-              {% for u in staff if u.role in ('auditor', 'executor', 'admin') %}
-              <option value="{{ u.id }}" {% if project.curator_auditor_id == u.id %}selected{% endif %}>{{ u.full_name }}{% if u.is_executor and not u.is_admin %} — исполнитель{% elif u.is_auditor %} — аудитор{% endif %}</option>
+            {% if project.curator_auditor and project.curator_auditor.is_admin %}
+            <p class="muted projects-cms-hint">Администратор не может быть ГИП — выберите из списка и сохраните карточку.</p>
+            {% endif %}
+            <select name="curator_auditor_id" class="form-control" required>
+              {% set invalid_admin_gip = project.curator_auditor and project.curator_auditor.is_admin %}
+              {% for u in gip_staff %}
+              <option value="{{ u.id }}" {% if project.curator_auditor_id == u.id and not invalid_admin_gip %}selected{% elif invalid_admin_gip and loop.first %}selected{% endif %}>{{ u.full_name }}{% if u.is_auditor %} — ГИП{% elif u.is_executor %} — исполнитель{% endif %}</option>
+              {% else %}
+              <option value="" disabled selected>Нет пользователей с ролью ГИП или исполнитель</option>
               {% endfor %}
             </select>
           </div>

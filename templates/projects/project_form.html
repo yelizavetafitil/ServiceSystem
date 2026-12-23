@@ -144,7 +144,13 @@
 
       <div class="form-group"><label>ГИП</label>
 
-        <select name="curator_auditor_id" class="form-control">{% for u in gip_candidates %}<option value="{{ u.id }}">{{ u.full_name }}</option>{% endfor %}</select>
+        <select name="curator_auditor_id" class="form-control" required>
+          {% for u in gip_candidates %}
+          <option value="{{ u.id }}" {% if loop.first %}selected{% endif %}>{{ u.full_name }}{% if u.is_auditor %} — ГИП{% elif u.is_executor %} — исполнитель{% endif %}</option>
+          {% else %}
+          <option value="" disabled selected>Нет пользователей с ролью ГИП или исполнитель</option>
+          {% endfor %}
+        </select>
 
       </div>
 

@@ -284,6 +284,28 @@ def _staff_or_curator():
     abort(403)
 
 
+def _gip_staff_users():
+    """Кандидаты в ГИП — аудитор или исполнитель (не администратор портала)."""
+    return (
+        User.query.filter(
+            User.role.in_(("auditor", "executor")),
+            User.is_active.is_(True),
+        )
+        .order_by(User.full_name)
+        .all()
+    )
+
+
+def _resolve_gip_user(raw_id: int | None, *, fallback: int | None = None) -> User | None:
+    uid = raw_id or fallback
+    if not uid:
+        return None
+    user = db.session.get(User, uid)
+    if not user or not user.is_active or user.role not in ("auditor", "executor"):
+        return None
+    return user
+
+
 def _parse_stage_cost(raw) -> object:
     """Стоимость этапа: пусто → None, иначе Decimal."""
     from decimal import Decimal, InvalidOperation
@@ -1005,10 +1027,7 @@ def manage_new():
         abort(403)
     contracts = Contract.query.order_by(Contract.number).all()
     organizations = Organization.query.order_by(Organization.name).all()
-    gip_candidates = User.query.filter(
-        User.role.in_(("auditor", "executor", "admin")),
-        User.is_active.is_(True),
-    ).order_by(User.full_name).all()
+    gip_candidates = _gip_staff_users()
     executors = User.query.filter(
         User.role.in_(("executor", "admin")), User.is_active.is_(True)
     ).order_by(User.full_name).all()
@@ -1025,6 +1044,15 @@ def manage_new():
             flash(contract_msg, "warning")
             return redirect(url_for("projects.manage_new", template=preset_template_id))
         contract_id = contract.id if contract else None
+        gip_user = _resolve_gip_user(
+            request.form.get("curator_auditor_id", type=int),
+            fallback=current_user.id
+            if current_user.role in ("auditor", "executor")
+            else None,
+        )
+        if not gip_user:
+            flash("ГИПом может быть только активный аудитор или исполнитель.", "warning")
+            return redirect(url_for("projects.manage_new", template=preset_template_id))
         if mode == "from_template":
             tpl_id = request.form.get("template_id", type=int)
             tpl = db.session.get(Project, tpl_id) if tpl_id else None
@@ -1041,7 +1069,7 @@ def manage_new():
                     tpl,
                     name=name,
                     contract_id=contract_id,
-                    curator_id=request.form.get("curator_auditor_id", type=int) or current_user.id,
+                    curator_id=gip_user.id,
                     customer_curator_id=request.form.get("customer_curator_id", type=int) or None,
                     planned_start=_parse_form_date(request.form.get("planned_start")),
                     deadline=_parse_form_date(request.form.get("deadline")),
@@ -1068,7 +1096,7 @@ def manage_new():
                 deadline=_parse_form_date(request.form.get("deadline")),
                 skip_weekends=request.form.get("skip_weekends") == "on",
                 skip_public_holidays=request.form.get("skip_public_holidays") == "on",
-                curator_auditor_id=request.form.get("curator_auditor_id", type=int) or current_user.id,
+                curator_auditor_id=gip_user.id,
                 customer_curator_id=request.form.get("customer_curator_id", type=int) or None,
                 description=(request.form.get("description") or "").strip() or None,
             )
@@ -1325,7 +1353,11 @@ def manage_edit(pid):
             proj.skip_weekends = request.form.get("skip_weekends") == "on"
             proj.skip_public_holidays = request.form.get("skip_public_holidays") == "on"
             proj.complete_parent_without_subtasks = request.form.get("complete_parent_without_subtasks") == "on"
-            proj.curator_auditor_id = request.form.get("curator_auditor_id", type=int)
+            gip_user = _resolve_gip_user(request.form.get("curator_auditor_id", type=int))
+            if not gip_user:
+                flash("ГИПом может быть только активный аудитор или исполнитель.", "warning")
+                return redirect(url_for("projects.manage_edit", pid=pid))
+            proj.curator_auditor_id = gip_user.id
             proj.customer_curator_id = request.form.get("customer_curator_id", type=int) or None
             proj.description = (request.form.get("description") or "").strip() or None
             update_customer_curator_window(proj)
@@ -1365,6 +1397,7 @@ def manage_edit(pid):
     team_candidates = [
         u for u in staff if u.role in ("executor", "auditor", "admin") and u.id not in member_ids
     ]
+    gip_staff = [u for u in staff if u.role in ("auditor", "executor")]
     from servicesystem.project_management.models import (
         PROJECT_FILE_KIND_LABELS,
         PROJECT_FILE_KINDS,
@@ -1381,6 +1414,7 @@ def manage_edit(pid):
         project=proj,
         contracts=contracts,
         staff=staff,
+        gip_staff=gip_staff,
         customers=customers,
         members=members,
         team_users=team_users,
